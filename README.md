@@ -195,10 +195,13 @@ http://localhost:3000
 ```text
 .
 ├── models/
+├── routes/
+├── services/
 ├── views/
 ├── public/
-├── seeds/
 ├── app.js
+├── middleware.js
+├── utils.js
 ├── package.json
 └── README.md
 ```
