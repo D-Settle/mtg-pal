@@ -2,6 +2,7 @@ const express = require('express');
 const Deck = require('../models/deck');
 const scryfall = require('../services/scryfall');
 const rules = require('../services/deckRules');
+const importer = require('../services/importer');
 const { catchAsync, httpError, findOwned, parseQuantity } = require('../utils');
 
 // Every route here is mounted at /decks and requires a signed-in user
@@ -62,6 +63,40 @@ router.post('/', catchAsync(async (req, res) => {
     res.redirect(`/decks/${deck._id}`);
 }));
 
+// Creates a deck from the New Deck modal with a pasted or uploaded
+// decklist. The commander comes from the modal or from the list.
+// Responds with JSON: { redirect } on success; errors are plain text.
+router.post('/import', catchAsync(async (req, res) => {
+    const name = (req.body?.name || '').trim();
+    const nameProblem = checkDeckName(name);
+
+    if (nameProblem) {
+        throw httpError(400, nameProblem);
+    }
+
+    const deck = new Deck({ owner: req.user._id, name });
+
+    if (req.body?.scryfallId) {
+        const commander = await getSubmittedCard(req);
+        const problem = rules.checkAddCommander(deck, commander);
+
+        if (problem) {
+            throw httpError(400, problem);
+        }
+
+        deck.commanders.push(commander);
+    }
+
+    const result = await importList(deck, req.body?.list);
+    await deck.save();
+
+    const total = [...deck.commanders, ...deck.mainboard, ...deck.sideboard]
+        .reduce((sum, entry) => sum + (entry.quantity || 1), 0);
+
+    finishImport(req, result, `Created ${deck.name} with ${total} card${total === 1 ? '' : 's'}.`);
+    res.json({ redirect: `/decks/${deck._id}` });
+}));
+
 // Whether a printing can be a deck's first commander (used by the New Deck
 // modal before the form is submitted). Returns { ok, message }.
 router.get('/commander-check/:scryfallId', catchAsync(async (req, res) => {
@@ -118,6 +153,19 @@ router.delete('/:id', catchAsync(async (req, res) => {
 
     req.flash('success', `Deleted ${deck.name}.`);
     res.redirect('/decks');
+}));
+
+
+// Adds a pasted or uploaded decklist to this deck. Responds with JSON:
+// { redirect } on success; errors are plain text.
+router.post('/:id/import', catchAsync(async (req, res) => {
+    const deck = await findOwnedDeck(req);
+    const result = await importList(deck, req.body?.list);
+
+    await deck.save();
+
+    finishImport(req, result, `Imported ${result.count} card${result.count === 1 ? '' : 's'} into ${deck.name}.`);
+    res.json({ redirect: `/decks/${deck._id}` });
 }));
 
 
@@ -183,15 +231,7 @@ router.post('/:id/cards', catchAsync(async (req, res) => {
         return redirectWithError(req, res, deck, problem);
     }
 
-    // Another printing of a card already on this board just adds copies.
-    const existing = deck[board].find(entry => entry.oracleId === card.oracleId);
-
-    if (existing) {
-        existing.quantity += quantity;
-    } else {
-        deck[board].push({ ...card, quantity });
-    }
-
+    addToBoard(deck, card, board, quantity);
     await deck.save();
 
     req.flash('success', `Added ${quantity > 1 ? `${quantity} × ` : ''}${card.name} to ${BOARD_LABELS[board]}.`);
@@ -273,6 +313,153 @@ router.delete('/:id/cards/:entryId', catchAsync(async (req, res) => {
 
 
 // HELPERS
+
+// Adds copies of a card to the deck or sideboard. Another printing of a card
+// already on that board just adds copies to it.
+function addToBoard(deck, card, board, quantity) {
+    const existing = deck[board].find(entry => entry.oracleId === card.oracleId);
+
+    if (existing) {
+        existing.quantity += quantity;
+    } else {
+        deck[board].push({ ...card, quantity });
+    }
+}
+
+// Adds every card in a decklist to the deck, following the deck rules.
+// Commanders come first (from a "Commander" section, *CMDR*, or Archidekt's
+// [Commander] category); cards that break a rule are skipped or added in
+// part, and listed in `problems`. Returns { count, problems }.
+async function importList(deck, text) {
+    const parsed = importer.parseList(text);
+
+    if (parsed.error) {
+        throw httpError(400, parsed.error);
+    }
+
+    const entries = parsed.entries.filter(entry => entry.section !== 'skip');
+    await importer.findPrintings(entries);
+
+    const commandersBefore = deck.commanders.length;
+    const ruleProblems = [];
+    const found = entries
+        .filter(entry => entry.printing)
+        .map(entry => ({
+            entry,
+            card: { ...scryfall.toCardData(entry.printing), finish: entry.finish }
+        }));
+
+    if (found.length === 0) {
+        throw httpError(400, 'None of the cards in that list could be found.');
+    }
+
+    // MTGO-style lists put the commander alone in the sideboard.
+    const marked = found.filter(({ entry }) => entry.section === 'commander');
+    const sideboard = found.filter(({ entry }) => entry.section === 'sideboard');
+
+    if (
+        deck.commanders.length === 0 &&
+        marked.length === 0 &&
+        parsed.mtgoStyle &&
+        sideboard.length <= 2 &&
+        sideboard.every(({ card }) => rules.canBeCommander(card) || rules.isBackground(card))
+    ) {
+        sideboard.forEach(({ entry }) => { entry.section = 'commander'; });
+    }
+
+    const isCommander = card =>
+        deck.commanders.some(commander => commander.oracleId === card.oracleId);
+
+    // Backgrounds can only join a commander that chooses one, so they go last.
+    const commanders = found
+        .filter(({ entry }) => entry.section === 'commander')
+        .sort((a, b) => rules.isBackground(a.card) - rules.isBackground(b.card));
+
+    const commanderProblems = entries
+        .filter(entry => entry.section === 'commander' && !entry.printing)
+        .map(entry => `Couldn't find your commander "${entry.name}".`);
+
+    for (const { entry, card } of commanders) {
+        if (isCommander(card)) {
+            entry.skipped = true;
+            continue;
+        }
+
+        const problem = rules.checkAddCommander(deck, card);
+
+        if (problem) {
+            entry.skipped = true;
+            commanderProblems.push(problem);
+            ruleProblems.push(`${entry.line} — ${problem}`);
+        } else {
+            deck.commanders.push(card);
+        }
+    }
+
+    // Nothing is saved without a commander, so say why the listed one failed.
+    if (deck.commanders.length === 0 && commanderProblems.length) {
+        throw httpError(400, commanderProblems.join(' '));
+    }
+
+    if (deck.commanders.length === 0) {
+        throw httpError(
+            400,
+            "Couldn't tell which card is your commander. Choose one, put it " +
+            'under a "Commander" heading, or add *CMDR* to its line.'
+        );
+    }
+
+    let count = deck.commanders.length - commandersBefore;
+
+    for (const { entry, card } of found) {
+        if (entry.section === 'commander') {
+            continue;
+        }
+
+        // Commanders are often listed with the rest of the deck too.
+        if (isCommander(card)) {
+            entry.skipped = true;
+            continue;
+        }
+
+        const board = entry.section === 'sideboard' ? 'sideboard' : 'mainboard';
+        const problem = rules.checkAddCard(deck, card, board, entry.quantity);
+
+        // Too many copies or not enough room: add as many as fit.
+        let quantity = problem ? 0 : entry.quantity;
+
+        if (problem) {
+            for (let fewer = entry.quantity - 1; fewer > 0; fewer -= 1) {
+                if (!rules.checkAddCard(deck, card, board, fewer)) {
+                    quantity = fewer;
+                    break;
+                }
+            }
+
+            entry.skipped = quantity === 0;
+            ruleProblems.push(
+                `${entry.line} — ${quantity ? `added ${quantity}: ` : ''}${problem}`
+            );
+        }
+
+        if (quantity) {
+            addToBoard(deck, card, board, quantity);
+            count += quantity;
+        }
+    }
+
+    return {
+        count,
+        problems: [...importer.listProblems(parsed, entries), ...ruleProblems]
+    };
+}
+
+// Sets the flash messages shown after an import.
+function finishImport(req, { problems }, message) {
+    req.flash('success', message);
+    importer.flashProblems(req, problems);
+}
+
 
 // The deck from the :id route parameter, if it belongs to the signed-in user.
 function findOwnedDeck(req) {

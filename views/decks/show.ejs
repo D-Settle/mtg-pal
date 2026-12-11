@@ -22,6 +22,15 @@
         <button
             class="btn btn-outline-light btn-sm"
             type="button"
+            data-bs-toggle="modal"
+            data-bs-target="#importDeckModal"
+        >
+            Import
+        </button>
+
+        <button
+            class="btn btn-outline-light btn-sm"
+            type="button"
             data-bs-toggle="collapse"
             data-bs-target="#renameDeck"
         >
@@ -288,7 +297,9 @@
 </div>
 
 <%- include('deckCardModal') %>
+<%- include('importModal') %>
 
 <script src="/javascripts/shared.js"></script>
 <script src="/javascripts/cardDisplay.js"></script>
 <script src="/javascripts/deckBuilder.js"></script>
+<script src="/javascripts/importList.js"></script>

@@ -1,6 +1,8 @@
 const express = require('express');
 const Card = require('../models/card');
 const scryfall = require('../services/scryfall');
+const importer = require('../services/importer');
+const { CONDITIONS, CONDITION_CODES, DEFAULT_CONDITION } = require('../services/conditions');
 const { getCardPrices, getPricesForCards } = require('../services/prices');
 const { catchAsync, httpError, findOwned, parseQuantity } = require('../utils');
 
@@ -20,11 +22,11 @@ const RARITIES = Card.schema.path('rarity').enumValues;
 router.get('/', catchAsync(async (req, res) => {
     const cards = await Card.find({ owner: req.user._id });
 
-    res.render('cards/index', { cards, rarities: RARITIES });
+    res.render('cards/index', { cards, rarities: RARITIES, conditions: CONDITIONS });
 }));
 
-// Adds a card. If the same printing and finish is already in the
-// collection, its quantity is increased instead.
+// Adds a card. If the same printing, finish, and condition is already in
+// the collection, its quantity is increased instead.
 router.post('/', catchAsync(async (req, res) => {
     const cardData = await buildCardData(req.body || {});
     const existingCard = await findDuplicate(req.user._id, cardData);
@@ -37,6 +39,85 @@ router.post('/', catchAsync(async (req, res) => {
     }
 
     res.redirect('/cards');
+}));
+
+// Imports a pasted or uploaded card list (text or CSV, e.g. a Moxfield or
+// Archidekt export) into the collection. Cards already in the collection
+// with the same printing, finish, and condition have their quantities increased.
+// Responds with JSON: { redirect } on success; errors are plain text.
+router.post('/import', catchAsync(async (req, res) => {
+    const parsed = importer.parseList(req.body?.list);
+
+    if (parsed.error) {
+        throw httpError(400, parsed.error);
+    }
+
+    // Maybeboards, tokens, and the like aren't part of a collection.
+    const entries = parsed.entries.filter(entry => entry.section !== 'skip');
+    await importer.findPrintings(entries);
+
+    const found = entries.filter(entry => entry.printing);
+
+    if (found.length === 0) {
+        throw httpError(400, 'None of the cards in that list could be found.');
+    }
+
+    // One collection card per printing, finish, and condition.
+    const totals = new Map();
+    const keyOf = (scryfallId, finish, condition) => `${scryfallId}|${finish}|${condition}`;
+
+    for (const entry of found) {
+        entry.condition = entry.condition || DEFAULT_CONDITION;
+        const key = keyOf(entry.printing.id, entry.finish, entry.condition);
+        const total = totals.get(key) || { entry, quantity: 0 };
+
+        total.quantity += entry.quantity;
+        totals.set(key, total);
+    }
+
+    const existingCards = await Card.find({
+        owner: req.user._id,
+        scryfallId: { $in: found.map(entry => entry.printing.id) }
+    });
+
+    const existing = new Map(
+        existingCards.map(card => [keyOf(card.scryfallId, card.finish, card.condition), card])
+    );
+
+    const updates = [];
+    const newCards = [];
+
+    for (const [key, { entry, quantity }] of totals) {
+        const card = existing.get(key);
+
+        if (card) {
+            updates.push({
+                updateOne: { filter: { _id: card._id }, update: { $inc: { quantity } } }
+            });
+        } else {
+            newCards.push({
+                ...scryfall.toCardData(entry.printing),
+                finish: entry.finish,
+                condition: entry.condition,
+                quantity,
+                owner: req.user._id
+            });
+        }
+    }
+
+    if (updates.length) {
+        await Card.bulkWrite(updates);
+    }
+
+    if (newCards.length) {
+        await Card.insertMany(newCards);
+    }
+
+    const count = importer.countCards(found);
+    req.flash('success', `Imported ${count} card${count === 1 ? '' : 's'} into your collection.`);
+    importer.flashProblems(req, importer.listProblems(parsed, entries));
+
+    res.json({ redirect: '/cards' });
 }));
 
 // Returns one card as JSON for the Card Details modal.
@@ -131,13 +212,14 @@ router.get('/printing/:scryfallId', catchAsync(async (req, res) => {
 
 // TCGplayer and Card Kingdom prices for the whole collection, keyed by card id.
 router.get('/prices', catchAsync(async (req, res) => {
-    const cards = await Card.find({ owner: req.user._id }, 'scryfallId finish');
+    const cards = await Card.find({ owner: req.user._id }, 'scryfallId finish condition');
 
     res.json(await getPricesForCards(
         cards.map(card => ({
             id: card._id.toString(),
             scryfallId: card.scryfallId,
-            finish: card.finish
+            finish: card.finish,
+            condition: card.condition
         }))
     ));
 }));
@@ -155,7 +237,7 @@ router.get('/prices/:scryfallId', catchAsync(async (req, res) => {
         throw httpError(400, 'Invalid finish.');
     }
 
-    res.json(await getCardPrices(scryfallId, finish));
+    res.json(await getCardPrices(scryfallId, finish, parseCondition(req.query.condition)));
 }));
 
 
@@ -166,21 +248,24 @@ function findOwnedCard(req) {
     return findOwned(Card, req.params.id, req.user._id, 'card');
 }
 
-// Another entry in the user's collection with the same printing and finish.
-function findDuplicate(ownerId, { scryfallId, finish }, excludeId) {
+// Another entry in the user's collection with the same printing, finish,
+// and condition.
+function findDuplicate(ownerId, { scryfallId, finish, condition }, excludeId) {
     return Card.findOne({
         owner: ownerId,
         scryfallId,
         finish,
+        condition,
         ...(excludeId && { _id: { $ne: excludeId } })
     });
 }
 
-// Validates a submitted printing, finish, and quantity, and builds the
-// full card from that Scryfall printing.
+// Validates a submitted printing, finish, condition, and quantity, and
+// builds the full card from that Scryfall printing.
 async function buildCardData(body) {
     const scryfallId = (body.scryfallId || '').trim();
     const finish = (body.finish || '').trim();
+    const condition = parseCondition(body.condition);
     const quantity = parseQuantity(body.quantity);
 
     if (!scryfall.isScryfallId(scryfallId)) {
@@ -193,7 +278,18 @@ async function buildCardData(body) {
         throw httpError(400, 'The selected finish is not available for this printing.');
     }
 
-    return { ...scryfall.toCardData(printing), finish, quantity };
+    return { ...scryfall.toCardData(printing), finish, condition, quantity };
+}
+
+// A submitted condition code; Near Mint when none is given.
+function parseCondition(value) {
+    const condition = (value || DEFAULT_CONDITION).trim().toUpperCase();
+
+    if (!CONDITION_CODES.includes(condition)) {
+        throw httpError(400, 'Invalid condition.');
+    }
+
+    return condition;
 }
 
 // Filters out names like "Forest // Forest" (cards whose two faces are the same).

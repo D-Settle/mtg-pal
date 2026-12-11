@@ -10,6 +10,7 @@
 
 const scryfall = require('./scryfall');
 const { httpError } = require('../utils');
+const { CONDITIONS, DEFAULT_CONDITION, findCondition } = require('./conditions');
 
 const TCGPLAYER_PRICE_FIELDS = {
     nonfoil: 'usd',
@@ -34,20 +35,28 @@ const CARD_KINGDOM_PRICELIST_URL =
 const CARD_KINGDOM_BASE_URL =
     'https://www.cardkingdom.com/';
 
+// The conditions Card Kingdom prices, as named in its price list
+// (Near Mint, Excellent, Very Good, Good).
+const CARD_KINGDOM_CONDITIONS = CONDITIONS
+    .map(condition => condition.cardKingdom)
+    .filter(Boolean);
+
 // How long a downloaded Card Kingdom price list is considered fresh,
 // and how long to wait before retrying after a failed download.
 const CARD_KINGDOM_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const CARD_KINGDOM_RETRY_MS = 15 * 60 * 1000;
 
-// Map of `${scryfallId}|${finish}` -> { price, url, inStock, variation }
+// Map of `${scryfallId}|${finish}` -> { price, url, inStock, variation,
+// conditionPrices, conditionStock } (see downloadCardKingdomPrices).
 let cardKingdomPrices = null;
 let cardKingdomLoadedAt = 0;
 let cardKingdomFailedAt = 0;
 let cardKingdomLoading = null;
 
 
-// Returns TCGplayer and Card Kingdom prices for one printing and finish.
-async function getCardPrices(scryfallId, finish) {
+// Returns TCGplayer and Card Kingdom prices for one printing, finish, and
+// condition.
+async function getCardPrices(scryfallId, finish, condition = DEFAULT_CONDITION) {
     const [printings] = await Promise.all([
         getScryfallPriceData([scryfallId]),
         ensureCardKingdomPrices()
@@ -59,12 +68,12 @@ async function getCardPrices(scryfallId, finish) {
         throw httpError(404, 'That printing was not found on Scryfall.');
     }
 
-    return formatPrices(scryfallId, finish, printing);
+    return formatPrices(scryfallId, finish, printing, condition);
 }
 
 
 // Returns prices for many collection cards at once, keyed by each card's id.
-// cards: [{ id, scryfallId, finish }]
+// cards: [{ id, scryfallId, finish, condition }]
 async function getPricesForCards(cards) {
     const scryfallIds = [
         ...new Set(cards.map(card => card.scryfallId).filter(Boolean))
@@ -82,7 +91,8 @@ async function getPricesForCards(cards) {
             results[card.id] = formatPrices(
                 card.scryfallId,
                 card.finish,
-                printings.get(card.scryfallId) || {}
+                printings.get(card.scryfallId) || {},
+                card.condition
             );
         }
     }
@@ -91,34 +101,86 @@ async function getPricesForCards(cards) {
 }
 
 
-function formatPrices(scryfallId, finish, printing) {
-    const cardKingdom =
-        cardKingdomPrices?.get(`${scryfallId}|${finish}`);
+// Prices for one printing, finish, and condition from both stores:
+//   { scryfallId, finish, condition,
+//     tcgplayer:   { price, nearMintPrice, estimated, url },
+//     cardKingdom: { price, nearMintPrice, estimated, url, inStock } }
+// `price` is for the given condition. `estimated` is true when the store has
+// no price for that condition and it was worked out from the Near Mint price.
+function formatPrices(scryfallId, finish, printing, condition = DEFAULT_CONDITION) {
+    const grade = findCondition(condition) || findCondition(DEFAULT_CONDITION);
+    const cardKingdom = cardKingdomPrices?.get(`${scryfallId}|${finish}`);
+
+    const tcgplayerPrice = parsePrice(printing.prices?.[TCGPLAYER_PRICE_FIELDS[finish]]);
 
     return {
         scryfallId,
         finish,
+        condition: grade.code,
 
         tcgplayer: {
-            price: parsePrice(
-                printing.prices?.[TCGPLAYER_PRICE_FIELDS[finish]]
-            ),
+            ...priceForCondition(tcgplayerPrice, null, grade),
             url: printing.purchase_uris?.tcgplayer || null
         },
 
         cardKingdom: cardKingdom
             ? {
-                price: cardKingdom.price,
+                ...priceForCondition(
+                    cardKingdom.price,
+                    cardKingdomConditionPrice(cardKingdom, grade),
+                    grade
+                ),
                 url: cardKingdom.url,
-                inStock: cardKingdom.inStock
+                inStock: cardKingdomInStock(cardKingdom, grade)
             }
             : {
                 price: null,
+                nearMintPrice: null,
+                estimated: false,
                 // Falls back to Scryfall's Card Kingdom search link.
                 url: printing.purchase_uris?.cardkingdom || null,
                 inStock: false
             }
     };
+}
+
+// A store's price for a condition: its own price when it has one,
+// otherwise an estimate from its Near Mint price.
+function priceForCondition(nearMintPrice, conditionPrice, grade) {
+    if (grade.code === DEFAULT_CONDITION || conditionPrice != null) {
+        return {
+            price: grade.code === DEFAULT_CONDITION ? nearMintPrice : conditionPrice,
+            nearMintPrice,
+            estimated: false
+        };
+    }
+
+    return {
+        price: nearMintPrice == null
+            ? null
+            : Math.round(nearMintPrice * grade.estimate * 100) / 100,
+        nearMintPrice,
+        estimated: nearMintPrice != null
+    };
+}
+
+// Card Kingdom's own price for a condition, if it lists one.
+function cardKingdomConditionPrice(entry, grade) {
+    const index = CARD_KINGDOM_CONDITIONS.indexOf(grade.cardKingdom);
+
+    return index === -1 ? null : entry.conditionPrices?.[index] ?? null;
+}
+
+// Whether Card Kingdom has copies in this condition (or at all, for
+// conditions it doesn't stock).
+function cardKingdomInStock(entry, grade) {
+    const index = CARD_KINGDOM_CONDITIONS.indexOf(grade.cardKingdom);
+
+    if (index === -1 || entry.conditionStock == null) {
+        return entry.inStock;
+    }
+
+    return Boolean(entry.conditionStock & (1 << index));
 }
 
 
@@ -246,11 +308,21 @@ async function downloadCardKingdomPrices() {
             return;
         }
 
+        // Per-condition prices, in CARD_KINGDOM_CONDITIONS order, and which
+        // conditions are in stock as bits (1 = NM, 2 = EX, 4 = VG, 8 = G).
+        // Kept compact because the map holds ~150,000 printings.
+        const values = row.condition_values || {};
+
         prices.set(key, {
             price: parsePrice(row.price_retail),
             url: row.url ? CARD_KINGDOM_BASE_URL + row.url : null,
             inStock: Number(row.qty_retail) > 0,
-            variation: row.variation || ''
+            variation: row.variation || '',
+            conditionPrices: CARD_KINGDOM_CONDITIONS.map(name => parsePrice(values[`${name}_price`])),
+            conditionStock: CARD_KINGDOM_CONDITIONS.reduce(
+                (bits, name, index) => (Number(values[`${name}_qty`]) > 0 ? bits | (1 << index) : bits),
+                0
+            )
         });
     });
 

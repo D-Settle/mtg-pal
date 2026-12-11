@@ -93,6 +93,28 @@
                         </div>
 
 
+                        <!-- Condition -->
+                        <div class="col">
+                            <label
+                                class="form-label"
+                                for="editCondition"
+                            >
+                                Condition
+                            </label>
+
+                            <select
+                                    class="form-select"
+                                    id="editCondition"
+                                >
+                                    <% for (const condition of conditions) { %>
+                                        <option value="<%= condition.code %>">
+                                            <%= condition.label %>
+                                        </option>
+                                    <% } %>
+                                </select>
+                        </div>
+
+
                         <!-- Quantity -->
                         <div class="col-auto">
                             <label

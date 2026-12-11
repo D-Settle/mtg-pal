@@ -1,3 +1,4 @@
+const { CONDITION_CODES, DEFAULT_CONDITION } = require('../services/conditions');
 const mongoose = require("mongoose");
 const Schema = mongoose.Schema;
 
@@ -137,6 +138,16 @@ const CardSchema = new Schema(
         message: '{VALUE} is not a valid finish.'
     },
     default: 'nonfoil'
+    },
+
+    // The physical card's condition (see services/conditions.js).
+    condition: {
+        type: String,
+        enum: {
+            values: CONDITION_CODES,
+            message: '{VALUE} is not a valid condition.'
+        },
+        default: DEFAULT_CONDITION
     }
 },
 {

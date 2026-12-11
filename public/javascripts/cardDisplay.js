@@ -224,10 +224,32 @@ const priceFormatter = new Intl.NumberFormat('en-US', {
     currency: 'USD'
 });
 
-// Loads TCGplayer and Card Kingdom prices into a price container.
-// Each container tracks its latest request so a slow response for a
-// previously selected printing or finish never overwrites a newer one.
-async function loadCardPrices(container, scryfallId, finish) {
+// Card conditions, best to worst. Matches services/conditions.js.
+const CONDITIONS = [
+    { code: 'NM', label: 'Near Mint' },
+    { code: 'LP', label: 'Lightly Played' },
+    { code: 'MP', label: 'Moderately Played' },
+    { code: 'HP', label: 'Heavily Played' },
+    { code: 'DMG', label: 'Damaged' }
+];
+
+const conditionLabel = code =>
+    (CONDITIONS.find(condition => condition.code === code) || CONDITIONS[0]).label;
+
+// "$1.23", or "≈$1.23" when the price is estimated from the Near Mint price.
+function formatPrice({ price, estimated } = {}) {
+    if (price == null) {
+        return 'N/A';
+    }
+
+    return `${estimated ? '≈' : ''}${priceFormatter.format(price)}`;
+}
+
+// Loads TCGplayer and Card Kingdom prices into a price container, for a
+// condition (Near Mint when not given). Each container tracks its latest
+// request so a slow response for a previously selected printing, finish,
+// or condition never overwrites a newer one.
+async function loadCardPrices(container, scryfallId, finish, condition = 'NM') {
     const requestId = startPriceRequest(container);
 
     if (!scryfallId || !finish) {
@@ -240,7 +262,8 @@ async function loadCardPrices(container, scryfallId, finish) {
     try {
         const prices = await fetchJson(
             `/cards/prices/${encodeURIComponent(scryfallId)}` +
-            `?finish=${encodeURIComponent(finish)}`
+            `?finish=${encodeURIComponent(finish)}` +
+            `&condition=${encodeURIComponent(condition)}`
         );
 
         if (container.dataset.requestId === requestId) {
@@ -273,14 +296,24 @@ function renderCardPrices(container, prices) {
     const heading = document.createElement('div');
 
     heading.className = 'text-body-secondary small mb-1';
-    heading.textContent = `${capitalize(prices.finish)} prices`;
+    heading.textContent = `${capitalize(prices.finish)} · ${conditionLabel(prices.condition)}`;
 
-    container.replaceChildren(
-        heading,
-        ...PRICE_SOURCES.map(source =>
-            createPriceRow(source.label, prices[source.key] || {})
-        )
+    const rows = PRICE_SOURCES.map(source =>
+        createPriceRow(source.label, prices[source.key] || {})
     );
+
+    container.replaceChildren(heading, ...rows);
+
+    const estimated = PRICE_SOURCES
+        .filter(source => prices[source.key]?.estimated)
+        .map(source => source.label);
+
+    if (estimated.length) {
+        container.append(createPriceMessage(
+            `≈ ${estimated.join(' and ')} ${estimated.length > 1 ? "don't" : "doesn't"} ` +
+            `list ${conditionLabel(prices.condition)} prices, so this is estimated from Near Mint.`
+        ));
+    }
 }
 
 function createPriceRow(label, source) {
@@ -300,15 +333,17 @@ function createPriceRow(label, source) {
 
     const value = document.createElement('span');
     value.className = 'price-value';
+    value.textContent = formatPrice(source);
 
     if (source.price == null) {
-        value.textContent = 'N/A';
         value.classList.add('text-body-secondary');
-    } else {
-        value.textContent = priceFormatter.format(source.price);
     }
 
-    if (source.price != null && source.inStock === false) {
+    if (source.estimated) {
+        value.title = `Estimated from the Near Mint price (${priceFormatter.format(source.nearMintPrice)})`;
+    }
+
+    if (source.price != null && source.inStock === false && !source.estimated) {
         const stock = document.createElement('small');
         stock.className = 'text-body-secondary fw-normal ms-1';
         stock.textContent = '(out of stock)';

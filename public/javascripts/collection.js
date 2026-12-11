@@ -35,6 +35,7 @@ function syncGridQuantity(cardId, quantity) {
     if (card) {
         card.dataset.quantity = quantity;
         setInputValue(card.querySelector('input[name="quantity"]'), quantity);
+        updateCollectionValue();
     }
 }
 
@@ -56,6 +57,7 @@ const addModal = {
     details: byId('modalCardDetails'),
     printing: byId('modalPrinting'),
     finish: byId('modalFinish'),
+    condition: byId('modalCondition'),
     scryfallId: byId('modalScryfallId'),
     submitButton: byId('modalAddCardButton'),
     prices: byId('modalCardPrices'),
@@ -103,7 +105,16 @@ function showPrintingToAdd(scryfallCard) {
     addModal.scryfallId.value = card.scryfallId || '';
     fillCardPreview(addModal.preview, card);
     fillFinishSelect(addModal.finish, card.finishes);
-    loadCardPrices(addModal.prices, card.scryfallId, addModal.finish.value);
+    loadAddModalPrices();
+}
+
+function loadAddModalPrices() {
+    loadCardPrices(
+        addModal.prices,
+        addModal.scryfallId.value,
+        addModal.finish.value,
+        addModal.condition.value
+    );
 }
 
 addModal.printing.addEventListener('change', async () => {
@@ -122,9 +133,8 @@ addModal.printing.addEventListener('change', async () => {
     }
 });
 
-addModal.finish.addEventListener('change', () => {
-    loadCardPrices(addModal.prices, addModal.scryfallId.value, addModal.finish.value);
-});
+addModal.finish.addEventListener('change', loadAddModalPrices);
+addModal.condition.addEventListener('change', loadAddModalPrices);
 
 // Resets the Add Card modal whenever it is closed.
 addModal.element.addEventListener('hidden.bs.modal', () => {
@@ -150,6 +160,7 @@ const detailsModal = {
     updatedAt: byId('detailsUpdatedAt'),
     editButton: byId('detailsEditButton'),
     deleteForm: byId('detailsDeleteForm'),
+    condition: byId('detailsCardCondition'),
     prices: byId('detailsCardPrices'),
     preview: {
         image: createCardImage(byId('detailsCardImage'), byId('detailsFlipCardButton')),
@@ -190,7 +201,9 @@ function showCardDetails(card) {
     detailsModal.quantityForm.action = `/cards/${card._id}/quantity?_method=PATCH`;
     detailsModal.deleteForm.action = `/cards/${card._id}?_method=DELETE`;
 
-    loadCardPrices(detailsModal.prices, card.scryfallId, card.finish);
+    detailsModal.condition.textContent = conditionLabel(card.condition);
+
+    loadCardPrices(detailsModal.prices, card.scryfallId, card.finish, card.condition);
 }
 
 handleQuantityForm(detailsModal.quantityForm, quantity => {
@@ -228,6 +241,7 @@ const editModal = {
     name: byId('editCardName'),
     printing: byId('editPrinting'),
     finish: byId('editFinish'),
+    condition: byId('editCondition'),
     quantity: byId('editQuantity'),
     saveButton: byId('editCardSaveButton'),
     prices: byId('editCardPrices'),
@@ -249,6 +263,7 @@ async function openEditCard(card) {
     editPrintingId = card.scryfallId;
     editModal.name.value = card.name || '';
     editModal.quantity.value = card.quantity || 1;
+    editModal.condition.value = card.condition || 'NM';
 
     fillCardPreview(editModal.preview, card);
     fillFinishSelect(editModal.finish, [card.finish], card.finish);
@@ -267,7 +282,16 @@ async function openEditCard(card) {
     }
 
     // Not awaited so the modal opens without waiting on prices.
-    loadCardPrices(editModal.prices, card.scryfallId, editModal.finish.value);
+    loadEditModalPrices();
+}
+
+function loadEditModalPrices() {
+    loadCardPrices(
+        editModal.prices,
+        editPrintingId,
+        editModal.finish.value,
+        editModal.condition.value
+    );
 }
 
 editModal.printing.addEventListener('change', async () => {
@@ -285,17 +309,17 @@ editModal.printing.addEventListener('change', async () => {
         editPrintingId = card.scryfallId;
         fillCardPreview(editModal.preview, card);
         fillFinishSelect(editModal.finish, card.finishes);
-        loadCardPrices(editModal.prices, card.scryfallId, editModal.finish.value);
+        loadEditModalPrices();
     } catch (error) {
         console.error(error);
     }
 });
 
-editModal.finish.addEventListener('change', () => {
-    loadCardPrices(editModal.prices, editPrintingId, editModal.finish.value);
-});
+editModal.finish.addEventListener('change', loadEditModalPrices);
+editModal.condition.addEventListener('change', loadEditModalPrices);
 
-// Saves printing, finish, and quantity changes, then reloads the collection.
+// Saves printing, finish, condition, and quantity changes, then reloads
+// the collection.
 editModal.form.addEventListener('submit', async event => {
     event.preventDefault();
 
@@ -313,6 +337,7 @@ editModal.form.addEventListener('submit', async event => {
                 body: new URLSearchParams({
                     scryfallId: editPrintingId,
                     finish: editModal.finish.value,
+                    condition: editModal.condition.value,
                     quantity: editModal.quantity.value
                 })
             }
@@ -407,7 +432,6 @@ const PRICE_SOURCES_STORAGE_KEY = 'mtgpal.priceSources';
 // Both stores are shown until the user changes the toggles.
 const DEFAULT_PRICE_SOURCES = ['tcgplayer', 'cardKingdom'];
 
-let collectionPricesRequested = false;
 
 // The user's last toggle choice in this browser.
 function getSavedPriceSources() {
@@ -439,37 +463,33 @@ function applyPriceSources() {
         collectionGrid.classList.toggle(`show-${toggle.value}`, toggle.checked);
     }
 
-    const selected = priceSourceToggles
+    return priceSourceToggles
         .filter(toggle => toggle.checked)
         .map(toggle => toggle.value);
-
-    if (selected.length > 0) {
-        loadCollectionPrices();
-    }
-
-    return selected;
 }
 
-// Loads prices for every card in one request, the first time a price
-// toggle is on. After a failure, the next toggle click tries again.
+// Each card's prices (for its condition), by card id, once loaded.
+let collectionPrices = null;
+
+// Loads prices for every card in one request, for the prices under each
+// card and the collection value.
 async function loadCollectionPrices() {
-    if (collectionPricesRequested || collectionCards.length === 0) {
+    if (collectionCards.length === 0) {
         return;
     }
 
-    collectionPricesRequested = true;
-
     try {
-        const prices = await fetchJson('/cards/prices');
+        collectionPrices = await fetchJson('/cards/prices');
 
         document.querySelectorAll('.collection-card-prices').forEach(container => {
-            fillCollectionCardPrices(container, prices[container.dataset.cardId]);
+            fillCollectionCardPrices(container, collectionPrices[container.dataset.cardId]);
         });
+
+        updateCollectionValue();
     } catch (error) {
         console.error(error);
-        collectionPricesRequested = false;
 
-        document.querySelectorAll('.collection-price .price-value').forEach(value => {
+        document.querySelectorAll('.collection-price .price-value, .collection-value-total').forEach(value => {
             value.textContent = 'N/A';
             value.title = 'Prices unavailable';
         });
@@ -479,24 +499,76 @@ async function loadCollectionPrices() {
 function fillCollectionCardPrices(container, cardPrices) {
     container.querySelectorAll('.collection-price').forEach(link => {
         const { label } = PRICE_SOURCES.find(source => source.key === link.dataset.source);
-        const { price, url, inStock } = cardPrices?.[link.dataset.source] || {};
+        const source = cardPrices?.[link.dataset.source] || {};
         const value = link.querySelector('.price-value');
 
-        value.textContent = price == null ? 'N/A' : priceFormatter.format(price);
-        value.classList.toggle('text-body-secondary', price == null);
+        value.textContent = formatPrice(source);
+        value.classList.toggle('text-body-secondary', source.price == null);
 
-        if (url) {
-            link.href = url;
+        if (source.url) {
+            link.href = source.url;
             link.title = `View on ${label}`;
         } else {
             link.removeAttribute('href');
             link.title = `Not available on ${label}`;
         }
 
-        if (price != null && inStock === false) {
+        if (source.estimated) {
+            link.title += ` (estimated for ${conditionLabel(cardPrices.condition)})`;
+        } else if (source.price != null && source.inStock === false) {
             link.title += ' (out of stock)';
         }
     });
+}
+
+
+// COLLECTION VALUE
+
+// Adds up each store's price × quantity across the whole collection, using
+// each card's condition. Cards a store has no price for are left out of
+// that store's total and counted in the note.
+function updateCollectionValue() {
+    const bar = byId('collectionValue');
+
+    if (!bar || !collectionPrices) {
+        return;
+    }
+
+    const notes = [];
+    let anyEstimated = false;
+
+    for (const store of bar.querySelectorAll('.collection-value-store')) {
+        const key = store.dataset.source;
+        const { label } = PRICE_SOURCES.find(source => source.key === key);
+        let total = 0;
+        let unpriced = 0;
+
+        for (const card of collectionCards) {
+            const price = collectionPrices[card.dataset.cardId]?.[key];
+            const quantity = Number(card.dataset.quantity) || 0;
+
+            if (price?.price == null) {
+                unpriced += quantity;
+                continue;
+            }
+
+            total += price.price * quantity;
+            anyEstimated = anyEstimated || price.estimated;
+        }
+
+        store.querySelector('.collection-value-total').textContent = priceFormatter.format(total);
+        store.title = `Total at ${label}`;
+
+        if (unpriced) {
+            notes.push(`${unpriced} card${unpriced === 1 ? '' : 's'} without a ${label} price`);
+        }
+    }
+
+    if (anyEstimated) {
+        notes.push('played cards partly estimated (≈)');
+    }
+
+    byId('collectionValueNote').textContent = notes.join(' · ');
 }
 
 const savedPriceSources = getSavedPriceSources();
@@ -507,3 +579,4 @@ for (const toggle of priceSourceToggles) {
 }
 
 applyPriceSources();
+loadCollectionPrices();

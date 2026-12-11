@@ -12,3 +12,20 @@
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>
 <% } %>
+
+<% const problems = typeof importProblems === 'undefined' ? [] : importProblems; %>
+<% if (problems.length) { %>
+    <div class="alert alert-warning alert-dismissible fade show" role="alert">
+        <div class="fw-semibold mb-1">
+            <%= problems.length === 1 ? 'One line needs a look:' : 'Some lines need a look:' %>
+        </div>
+
+        <ul class="mb-0 small import-problems">
+            <% for (const problem of problems) { %>
+                <li><%= problem %></li>
+            <% } %>
+        </ul>
+
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+<% } %>

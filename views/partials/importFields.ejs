@@ -1,0 +1,39 @@
+<!-- Paste box and file picker for importing a card list. Used inside a form
+     with data-import-form (see public/javascripts/importList.js).
+     Locals: prefix (id prefix), example (placeholder text). -->
+<div class="mb-2">
+    <label class="form-label" for="<%= prefix %>File">
+        Upload a .txt or .csv file
+    </label>
+
+    <input
+        class="form-control"
+        type="file"
+        id="<%= prefix %>File"
+        accept=".txt,.csv,.dek,text/plain,text/csv"
+        data-import-file
+    >
+</div>
+
+<label class="form-label" for="<%= prefix %>List">
+    Or paste your list
+</label>
+
+<textarea
+    class="form-control font-monospace import-list"
+    id="<%= prefix %>List"
+    name="list"
+    rows="10"
+    spellcheck="false"
+    placeholder="<%= example %>"
+    data-import-list
+></textarea>
+
+<div class="form-text">
+    Works with Moxfield, Archidekt, Arena, and MTGO exports: one card per line,
+    like <code>1 Lightning Bolt (2X2) 117 *F*</code> (set, number, and
+    <code>*F*</code> foil / <code>*E*</code> etched are optional), or a CSV
+    with Name and Quantity/Count columns.
+</div>
+
+<div class="alert alert-danger mt-3 mb-0 d-none" role="alert" data-import-error></div>

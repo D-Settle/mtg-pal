@@ -134,6 +134,32 @@
 
 
 
+                            <!-- The physical card's condition. -->
+                            <div class="col">
+
+                                <label
+                                    class="form-label"
+                                    for="modalCondition"
+                                >
+                                    Condition
+                                </label>
+
+                                <select
+                                    class="form-select"
+                                    id="modalCondition"
+                                    name="condition"
+                                >
+                                    <% for (const condition of conditions) { %>
+                                        <option value="<%= condition.code %>">
+                                            <%= condition.label %>
+                                        </option>
+                                    <% } %>
+                                </select>
+
+                            </div>
+
+
+
                             <!-- Sets how many copies of this card are being added. -->
                             <div class="col-auto">
 

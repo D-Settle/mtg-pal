@@ -1,0 +1,55 @@
+<!-- Import Modal: adds a pasted or uploaded decklist to this deck. -->
+<div
+    class="modal fade"
+    id="importDeckModal"
+    tabindex="-1"
+    aria-labelledby="importDeckModalLabel"
+    aria-hidden="true"
+>
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+
+            <form action="/decks/<%= deck._id %>/import" method="POST" data-import-form>
+
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="importDeckModalLabel">
+                        Import into <%= deck.name %>
+                    </h2>
+
+                    <button
+                        type="button"
+                        class="btn-close"
+                        data-bs-dismiss="modal"
+                        aria-label="Close"
+                    ></button>
+                </div>
+
+                <div class="modal-body">
+                    <p class="text-body-secondary small">
+                        Cards are added to what's already in the deck. Sideboard
+                        and commander sections are kept; maybeboard cards are
+                        skipped. Cards that break the deck's rules are left out
+                        and listed afterwards.
+                    </p>
+
+                    <%- include('../partials/importFields', {
+                        prefix: 'importDeck',
+                        example: 'Commander\n1 Atraxa, Praetors\' Voice (2X2) 190 *F*\n\nDeck\n1 Sol Ring (C21) 263\n1 Swords to Plowshares\n\nSideboard\n1 Lightning Greaves'
+                    }) %>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        Cancel
+                    </button>
+
+                    <button type="submit" class="btn btn-primary" data-import-submit>
+                        Import
+                    </button>
+                </div>
+
+            </form>
+
+        </div>
+    </div>
+</div>

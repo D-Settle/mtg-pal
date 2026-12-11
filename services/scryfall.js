@@ -85,18 +85,22 @@ async function autocomplete(query) {
     return data;
 }
 
-// Up to 75 printings in one request. IDs Scryfall does not know are left out.
-async function getCollection(scryfallIds) {
+// Up to 75 printings in one request. Each identifier is one of
+// { id }, { set, collector_number }, { name, set }, or { name }.
+// Cards Scryfall can't find are left out.
+async function getCards(identifiers) {
     const { data } = await scryfallRequest(
         '/cards/collection',
-        'Unable to load card prices.',
-        {
-            method: 'POST',
-            body: { identifiers: scryfallIds.map(id => ({ id })) }
-        }
+        'Unable to look up cards.',
+        { method: 'POST', body: { identifiers } }
     );
 
     return data;
+}
+
+// Up to 75 printings by Scryfall ID.
+function getCollection(scryfallIds) {
+    return getCards(scryfallIds.map(id => ({ id })));
 }
 
 
@@ -123,8 +127,12 @@ function toCardData(printing) {
         (text || '').trim().split(/\s+/).filter(Boolean);
 
     // "Legendary Creature — Elf Druid" -> ["Legendary Creature", "Elf Druid"]
-    const [typesPart, subtypesPart] =
-        (printing.type_line || '').split(/\s+[—–-]\s+/);
+    // Reversible cards only have type lines and mana costs on their faces.
+    const typeLine =
+        printing.type_line ||
+        faces.map(face => face.type_line).filter(Boolean).join(' // ');
+
+    const [typesPart, subtypesPart] = typeLine.split(/\s+[—–-]\s+/);
 
     const typeWords = words(typesPart);
 
@@ -139,9 +147,9 @@ function toCardData(printing) {
         setName: printing.set_name,
         collectorNumber: printing.collector_number,
 
-        manaCost: printing.mana_cost || '',
-        manaValue: printing.cmc ?? 0,
-        typeLine: printing.type_line || '',
+        manaCost: printing.mana_cost ?? faces[0]?.mana_cost ?? '',
+        manaValue: printing.cmc ?? faces[0]?.cmc ?? 0,
+        typeLine,
 
         supertypes: typeWords.filter(word => SUPERTYPES.includes(word)),
         cardTypes: typeWords.filter(word => !SUPERTYPES.includes(word)),
@@ -174,6 +182,7 @@ module.exports = {
     getCardByName,
     getPrintings,
     autocomplete,
+    getCards,
     getCollection,
     hasImage,
     toCardData

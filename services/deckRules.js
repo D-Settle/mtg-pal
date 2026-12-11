@@ -438,6 +438,7 @@ module.exports = {
     SIDEBOARD_SIZE,
     MAX_COMMANDERS,
     canBeCommander,
+    isBackground,
     canPair,
     copyLimit,
     deckColorIdentity,

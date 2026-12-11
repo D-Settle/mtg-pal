@@ -10,12 +10,14 @@ const { MongoStore } = require('connect-mongo');
 const flash = require('connect-flash');
 const passport = require('passport');
 const User = require('./models/user');
+const Card = require('./models/card');
 const userRoutes = require('./routes/users');
 const cardRoutes = require('./routes/cards');
 const deckRoutes = require('./routes/decks');
 const { isLoggedIn } = require('./middleware');
 const { httpError } = require('./utils');
 const { loadCardKingdomPrices } = require('./services/prices');
+const { DEFAULT_CONDITION } = require('./services/conditions');
 
 if (!process.env.SESSION_SECRET) {
     throw new Error(
@@ -32,7 +34,22 @@ const mongoClientPromise =
         .then(connection => connection.connection.getClient());
 
 mongoose.connection.on('error', console.error.bind(console, 'connection error:'));
-mongoose.connection.once('open', () => console.log('Database connected'));
+mongoose.connection.once('open', () => {
+    console.log('Database connected');
+
+    // Cards saved before conditions existed are Near Mint. Runs on every
+    // start, but only changes cards that have no condition yet.
+    Card.updateMany(
+        { condition: { $exists: false } },
+        { $set: { condition: DEFAULT_CONDITION } }
+    )
+        .then(result => {
+            if (result.modifiedCount) {
+                console.log(`Set ${result.modifiedCount} card(s) to Near Mint.`);
+            }
+        })
+        .catch(console.error);
+});
 
 
 // APP SETUP
@@ -43,7 +60,9 @@ app.engine('ejs', ejsMate);
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 
-app.use(express.urlencoded({ extended: true }));
+// Large enough for an imported card list (see services/importer.js).
+// A 2 MB file grows when form-encoded, hence 5 MB.
+app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 app.use(methodOverride('_method'));
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -90,6 +109,7 @@ app.use((req, res, next) => {
     res.locals.currentUser = req.user;
     res.locals.success = req.flash('success');
     res.locals.error = req.flash('error');
+    res.locals.importProblems = req.flash('importProblems');
     next();
 });
 

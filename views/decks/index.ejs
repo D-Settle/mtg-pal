@@ -1,5 +1,12 @@
 <%- layout('layouts/boilerplate') %>
 
+<%
+    // Scryfall's "art crop" (just the artwork, no frame or text) lives at the
+    // same address as the saved card image with /art_crop/ in place of the size.
+    const artCrop = imageUrl =>
+        (imageUrl || '').replace(/\/(small|normal|large)\//, '/art_crop/');
+%>
+
 <div class="d-flex flex-wrap align-items-center gap-3 mb-4">
 
     <h1 class="mb-0">
@@ -27,22 +34,21 @@
     <% for (const { deck, validation } of decks) { %>
         <% const commander = deck.commanders[0]; %>
 
-        <div class="col-sm-6 col-lg-4 col-xl-3">
+        <div class="col-6 col-md-4 col-lg-3">
             <a
                 href="/decks/<%= deck._id %>"
                 class="card h-100 text-decoration-none deck-tile"
             >
-                <% if (commander) { %>
-                    <img
-                        src="<%= commander.imageUrl %>"
-                        alt="<%= commander.name %>"
-                        class="card-img-top"
-                    >
-                <% } else { %>
-                    <div class="deck-tile-placeholder card-img-top">
-                        No commander yet
-                    </div>
-                <% } %>
+                <!-- Commander artwork; partners share the thumbnail. -->
+                <div class="deck-tile-art card-img-top">
+                    <% for (const card of deck.commanders) { %>
+                        <img
+                            src="<%= artCrop(card.imageUrl) %>"
+                            alt="<%= card.name %>"
+                            loading="lazy"
+                        >
+                    <% } %>
+                </div>
 
                 <div class="card-body">
                     <h2 class="h5 card-title mb-1">
@@ -69,3 +75,4 @@
 <script src="/javascripts/shared.js"></script>
 <script src="/javascripts/cardDisplay.js"></script>
 <script src="/javascripts/newDeck.js"></script>
+<script src="/javascripts/importList.js"></script>

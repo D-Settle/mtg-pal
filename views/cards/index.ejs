@@ -37,6 +37,15 @@
             Add Card
         </button>
 
+        <button
+            type="button"
+            class="btn btn-outline-light"
+            data-bs-toggle="modal"
+            data-bs-target="#importCardsModal"
+        >
+            Import
+        </button>
+
         <input
             type="search"
             class="form-control collection-search ms-auto"
@@ -46,6 +55,24 @@
         >
 
     </div>
+
+    <!-- Total value of the collection at each store, filled in by
+         collection.js from each card's price, condition, and quantity. -->
+    <% if (cards.length) { %>
+        <div class="collection-value mb-3" id="collectionValue">
+            <span class="text-body-secondary small me-1">Collection value</span>
+
+            <% for (const source of priceSources) { %>
+                <span class="collection-value-store" data-source="<%= source.key %>">
+                    <img src="<%= source.logo %>" alt="" class="vendor-logo-sm">
+                    <span class="visually-hidden"><%= source.label %></span>
+                    <span class="collection-value-total fw-semibold">...</span>
+                </span>
+            <% } %>
+
+            <small class="text-body-secondary" id="collectionValueNote"></small>
+        </div>
+    <% } %>
 
     <!-- Collection filter and sorting controls. -->
     <div class="d-flex flex-wrap align-items-center gap-2">
@@ -174,6 +201,7 @@
             data-types="<%= card.cardTypes.join(',') %>"
             data-rarity="<%= card.rarity || '' %>"
             data-finish="<%= card.finish || '' %>"
+            data-condition="<%= card.condition %>"
             data-quantity="<%= card.quantity %>"
             data-created="<%= card.createdAt ? card.createdAt.getTime() : 0 %>"
         >
@@ -194,6 +222,16 @@
                         class="img-fluid rounded shadow <%= card.finish === 'foil' ? 'foil-card' : '' %>"
                     >
                 </button>
+
+                <!-- Condition, shown only for played or damaged cards. -->
+                <% if (card.condition && card.condition !== 'NM') { %>
+                    <span
+                        class="condition-badge badge text-bg-dark position-absolute bottom-0 start-0 m-2"
+                        title="<%= (conditions.find(condition => condition.code === card.condition) || {}).label %>"
+                    >
+                        <%= card.condition %>
+                    </span>
+                <% } %>
 
                 <!-- Quantity box, saved without reloading the page. -->
                 <form
@@ -243,7 +281,9 @@
 <%- include('addCardModal') %>
 <%- include('cardDetailsModal') %>
 <%- include('editCardModal') %>
+<%- include('importModal') %>
 
 <script src="/javascripts/shared.js"></script>
 <script src="/javascripts/cardDisplay.js"></script>
 <script src="/javascripts/collection.js"></script>
+<script src="/javascripts/importList.js"></script>

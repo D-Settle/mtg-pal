@@ -217,13 +217,24 @@
     transform: translateY(-3px);
 }
 
-.deck-tile-placeholder {
-    aspect-ratio: 488 / 680;
+/* Commander artwork thumbnail. With two commanders each gets half. An empty
+   box (no commander yet) shows as a plain panel. */
+.deck-tile-art {
     display: flex;
-    align-items: center;
-    justify-content: center;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
     background: var(--bs-tertiary-bg);
-    color: var(--bs-secondary-color);
+}
+
+.deck-tile-art img {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 100%;
+    object-fit: cover;
+}
+
+.deck-tile-art img + img {
+    border-left: 2px solid var(--bs-body-bg);
 }
 
 .mana-symbol-small {
@@ -262,4 +273,39 @@
 .deck-preview {
     position: sticky;
     top: 90px;
+}
+
+
+/* IMPORT */
+
+.import-list {
+    font-size: 0.85rem;
+    min-height: 12rem;
+}
+
+.import-problems {
+    max-height: 14rem;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+}
+
+
+/* COLLECTION VALUE AND CONDITION */
+
+.collection-value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.25rem;
+}
+
+.collection-value-store {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.condition-badge {
+    opacity: 0.9;
+    font-size: 0.7rem;
 }
