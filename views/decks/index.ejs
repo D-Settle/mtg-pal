@@ -1,0 +1,71 @@
+<%- layout('layouts/boilerplate') %>
+
+<div class="d-flex flex-wrap align-items-center gap-3 mb-4">
+
+    <h1 class="mb-0">
+        Your Decks
+    </h1>
+
+    <button
+        type="button"
+        class="btn btn-primary"
+        data-bs-toggle="modal"
+        data-bs-target="#newDeckModal"
+    >
+        New Deck
+    </button>
+
+</div>
+
+<% if (decks.length === 0) { %>
+    <p class="text-body-secondary">
+        You don't have any decks yet. Click New Deck to build one.
+    </p>
+<% } %>
+
+<div class="row g-4">
+    <% for (const { deck, validation } of decks) { %>
+        <% const commander = deck.commanders[0]; %>
+
+        <div class="col-sm-6 col-lg-4 col-xl-3">
+            <a
+                href="/decks/<%= deck._id %>"
+                class="card h-100 text-decoration-none deck-tile"
+            >
+                <% if (commander) { %>
+                    <img
+                        src="<%= commander.imageUrl %>"
+                        alt="<%= commander.name %>"
+                        class="card-img-top"
+                    >
+                <% } else { %>
+                    <div class="deck-tile-placeholder card-img-top">
+                        No commander yet
+                    </div>
+                <% } %>
+
+                <div class="card-body">
+                    <h2 class="h5 card-title mb-1">
+                        <%= deck.name %>
+                    </h2>
+
+                    <p class="small text-body-secondary mb-2">
+                        <%= deck.commanders.map(card => card.name).join(' & ') || 'Choose a commander' %>
+                    </p>
+
+                    <div class="d-flex align-items-center gap-2">
+                        <%- include('colorIdentity', { identity: validation.identity, hasCommander: Boolean(commander) }) %>
+
+                        <%- include('status', { validation }) %>
+                    </div>
+                </div>
+            </a>
+        </div>
+    <% } %>
+</div>
+
+<%- include('newDeckModal') %>
+
+<script src="/javascripts/shared.js"></script>
+<script src="/javascripts/cardDisplay.js"></script>
+<script src="/javascripts/newDeck.js"></script>

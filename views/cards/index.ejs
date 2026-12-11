@@ -1,5 +1,24 @@
 <%- layout('layouts/boilerplate') %>
 
+<%
+    // Color identity filter buttons. Colorless is separate because it
+    // matches cards with no colors rather than a specific color.
+    const colorFilters = [
+        { id: 'filterWhite', value: 'W', label: 'White' },
+        { id: 'filterBlue', value: 'U', label: 'Blue' },
+        { id: 'filterBlack', value: 'B', label: 'Black' },
+        { id: 'filterRed', value: 'R', label: 'Red' },
+        { id: 'filterGreen', value: 'G', label: 'Green' },
+        { id: 'filterColorless', value: 'C', label: 'Colorless' }
+    ];
+
+    // Stores whose prices can be shown under each card.
+    const priceSources = [
+        { id: 'showTcgplayerPrices', key: 'tcgplayer', label: 'TCGplayer', logo: '/images/vendors/tcgplayer.png' },
+        { id: 'showCardKingdomPrices', key: 'cardKingdom', label: 'Card Kingdom', logo: '/images/vendors/cardkingdom.png' }
+    ];
+%>
+
 <div class="mb-3">
 
     <!-- Collection title, Add Card button, and search. -->
@@ -50,10 +69,9 @@
             id="rarityFilter"
         >
             <option value="">All Rarities</option>
-            <option value="Common">Common</option>
-            <option value="Uncommon">Uncommon</option>
-            <option value="Rare">Rare</option>
-            <option value="Mythic">Mythic</option>
+            <% for (const rarity of rarities) { %>
+                <option value="<%= rarity %>"><%= rarity %></option>
+            <% } %>
         </select>
 
         <select
@@ -79,124 +97,66 @@
             </option>
         </select>
     </div>
-    <!-- Color identity filter. -->
-    <div
-        class="btn-group mt-3"
-        role="group"
-        aria-label="Color identity filter"
-        id="colorIdentityFilter"
-    >
-        <input
-            type="checkbox"
-            class="btn-check color-filter"
-            id="filterWhite"
-            value="W"
-            autocomplete="off"
-        >
-        <label
-            class="btn btn-outline-secondary"
-            for="filterWhite"
-        >
-            <img
-                src="/images/mana/W.svg"
-                alt="White"
-                class="mana-symbol"
-            >
-        </label>
 
+    <!-- Color identity filter and price source toggles. -->
+    <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
 
-        <input
-            type="checkbox"
-            class="btn-check color-filter"
-            id="filterBlue"
-            value="U"
-            autocomplete="off"
+        <div
+            class="btn-group"
+            role="group"
+            aria-label="Color identity filter"
+            id="colorIdentityFilter"
         >
-        <label
-            class="btn btn-outline-secondary"
-            for="filterBlue"
-        >
-            <img
-                src="/images/mana/U.svg"
-                alt="Blue"
-                class="mana-symbol"
-            >
-        </label>
+            <% for (const color of colorFilters) { %>
+                <input
+                    type="checkbox"
+                    class="btn-check <%= color.value === 'C' ? '' : 'color-filter' %>"
+                    id="<%= color.id %>"
+                    value="<%= color.value %>"
+                    autocomplete="off"
+                >
+                <label
+                    class="btn btn-outline-secondary"
+                    for="<%= color.id %>"
+                >
+                    <img
+                        src="/images/mana/<%= color.value %>.svg"
+                        alt="<%= color.label %>"
+                        class="mana-symbol"
+                    >
+                </label>
+            <% } %>
+        </div>
 
+        <!-- Shows or hides each store's price under the collection cards. -->
+        <div
+            class="btn-group"
+            role="group"
+            aria-label="Show prices"
+            id="priceSourceToggles"
+        >
+            <% for (const source of priceSources) { %>
+                <input
+                    type="checkbox"
+                    class="btn-check price-source-toggle"
+                    id="<%= source.id %>"
+                    value="<%= source.key %>"
+                    autocomplete="off"
+                >
+                <label
+                    class="btn btn-outline-secondary"
+                    for="<%= source.id %>"
+                    title="Show <%= source.label %> prices"
+                >
+                    <img
+                        src="<%= source.logo %>"
+                        alt="<%= source.label %>"
+                        class="vendor-logo"
+                    >
+                </label>
+            <% } %>
+        </div>
 
-        <input
-            type="checkbox"
-            class="btn-check color-filter"
-            id="filterBlack"
-            value="B"
-            autocomplete="off"
-        >
-        <label
-            class="btn btn-outline-secondary"
-            for="filterBlack"
-        >
-            <img
-                src="/images/mana/B.svg"
-                alt="Black"
-                class="mana-symbol"
-            >
-        </label>
-
-
-        <input
-            type="checkbox"
-            class="btn-check color-filter"
-            id="filterRed"
-            value="R"
-            autocomplete="off"
-        >
-        <label
-            class="btn btn-outline-secondary"
-            for="filterRed"
-        >
-            <img
-                src="/images/mana/R.svg"
-                alt="Red"
-                class="mana-symbol"
-            >
-        </label>
-
-
-        <input
-            type="checkbox"
-            class="btn-check color-filter"
-            id="filterGreen"
-            value="G"
-            autocomplete="off"
-        >
-        <label
-            class="btn btn-outline-secondary"
-            for="filterGreen"
-        >
-            <img
-                src="/images/mana/G.svg"
-                alt="Green"
-                class="mana-symbol"
-            >
-        </label>
-
-
-        <input
-            type="checkbox"
-            class="btn-check"
-            id="filterColorless"
-            autocomplete="off"
-        >
-        <label
-            class="btn btn-outline-secondary"
-            for="filterColorless"
-        >
-            <img
-                src="/images/mana/C.svg"
-                alt="Colorless"
-                class="mana-symbol"
-            >
-        </label>
     </div>
 
 </div>
@@ -205,9 +165,10 @@
 
 <!-- Displays every card in the collection in a four-column responsive grid. -->
 <div class="row" id="collectionGrid">
-    <% for (let card of cards) { %>
+    <% for (const card of cards) { %>
         <div
             class="col-md-3 mb-4 collection-card"
+            data-card-id="<%= card._id %>"
             data-name="<%= card.name.toLowerCase() %>"
             data-colors="<%= card.colorIdentity.join(',') %>"
             data-types="<%= card.cardTypes.join(',') %>"
@@ -219,7 +180,7 @@
 
             <div class="card-wrapper <%= card.finish === 'foil' ? 'foil-wrapper' : '' %>">
 
-                <!-- Each card image links to its individual show page. -->
+                <!-- Opens the Card Details modal. -->
                 <button
                     type="button"
                     class="card-details-button border-0 bg-transparent p-0"
@@ -234,30 +195,45 @@
                     >
                 </button>
 
-                <!-- Updates only the card's quantity through the quantity PATCH route. -->
+                <!-- Quantity box, saved without reloading the page. -->
                 <form
                     action="/cards/<%= card._id %>/quantity?_method=PATCH"
                     method="POST"
                     class="quantity-overlay position-absolute top-0 end-0 m-2"
-                    style="z-index: 10;"
                 >
                     <input
-                        type="hidden"
-                        name="redirectTo"
-                        value="/cards"
-                    >
-
-                    <input
-                        class="form-control form-control-sm bg-black text-white border-secondary text-center"
+                        class="form-control form-control-sm bg-black text-white border-secondary text-center quantity-input"
                         type="number"
                         name="quantity"
                         value="<%= card.quantity %>"
                         min="1"
                         step="1"
-                        style="width: 60px;"
                     >
                 </form>
 
+            </div>
+
+            <!-- Store prices, filled in by collection.js. Each store's price
+                 is shown only while its toggle is selected. -->
+            <div
+                class="collection-card-prices"
+                data-card-id="<%= card._id %>"
+            >
+                <% for (const source of priceSources) { %>
+                    <a
+                        class="collection-price"
+                        data-source="<%= source.key %>"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        <img
+                            src="<%= source.logo %>"
+                            alt="<%= source.label %>"
+                            class="vendor-logo-sm"
+                        >
+                        <span class="price-value">…</span>
+                    </a>
+                <% } %>
             </div>
 
         </div>
@@ -268,1437 +244,6 @@
 <%- include('cardDetailsModal') %>
 <%- include('editCardModal') %>
 
-<script>
-    // QUANTITY UPDATES
-
-    // Prevents quantity forms from navigating to the JSON response when Enter is pressed.
-    document.querySelectorAll('.quantity-overlay').forEach(form => {
-        form.addEventListener('submit', event => {
-            event.preventDefault();
-        });
-    });
-
-    // Updates card quantities asynchronously so the collection page does not reload.
-    document.querySelectorAll('.quantity-overlay input[name="quantity"]').forEach(input => {
-        input.addEventListener('change', async () => {
-            const form = input.form;
-
-            try {
-                const response = await fetch(form.action, {
-                    method: 'POST',
-                    body: new URLSearchParams(new FormData(form)),
-                    headers: {
-                        'Accept': 'application/json'
-                    }
-                });
-
-                if (!response.ok) {
-                    throw new Error('Unable to update quantity.');
-                }
-
-                const result = await response.json();
-
-                input.value = result.quantity;
-                input.defaultValue = result.quantity;
-
-                const collectionCard =
-                    input.closest('.collection-card');
-
-                if (collectionCard) {
-                    collectionCard.dataset.quantity =
-                        result.quantity;
-                }
-            } catch (error) {
-                console.error(error);
-            }
-        });
-    });
-
-
-    // ADD CARD MODAL
-    const addCardModal =
-        document.querySelector('#addCardModal');
-
-    const addCardModalForm =
-        document.querySelector('#addCardModalForm');
-
-    const modalCardNameInput =
-        document.querySelector('#modalCardName');
-
-    const modalCardSuggestions =
-        document.querySelector('#modalCardSuggestions');
-
-    const modalCardDetails =
-        document.querySelector('#modalCardDetails');
-
-    const modalPrinting =
-        document.querySelector('#modalPrinting');
-
-    const modalFinish =
-        document.querySelector('#modalFinish');
-
-    const modalAddCardButton =
-        document.querySelector('#modalAddCardButton');
-
-    const modalCardImage =
-        document.querySelector('#modalCardImage');
-
-    const modalFlipCardButton =
-        document.querySelector('#modalFlipCardButton');
-
-    const modalCardTitle =
-        document.querySelector('#modalCardTitle');
-
-    const modalCardManaCost =
-        document.querySelector('#modalCardManaCost');
-
-    const modalCardTypeLine =
-        document.querySelector('#modalCardTypeLine');
-
-    const modalCardOracleText =
-        document.querySelector('#modalCardOracleText');
-
-    const modalScryfallId =
-        document.querySelector('#modalScryfallId');
-
-    const modalCardLegalities =
-        document.querySelector('#modalCardLegalities');
-
-    let modalDebounceTimer;
-    let currentPreviewCard = null;
-    let modalShowingBackFace = false;
-
-
-    // ADD CARD AUTOCOMPLETE
-
-    // Waits until the user pauses typing before requesting autocomplete results.
-    modalCardNameInput.addEventListener('input', () => {
-        clearTimeout(modalDebounceTimer);
-
-        const query = modalCardNameInput.value.trim();
-
-        modalAddCardButton.disabled = true;
-        modalCardDetails.classList.add('d-none');
-
-        if (query.length < 2) {
-            modalCardSuggestions.innerHTML = '';
-            return;
-        }
-
-        modalDebounceTimer = setTimeout(async () => {
-            try {
-                const response = await fetch(
-                    `/cards/autocomplete?q=${encodeURIComponent(query)}`
-                );
-
-                if (!response.ok) {
-                    throw new Error(
-                        'Unable to load card suggestions.'
-                    );
-                }
-
-                const cardNames = await response.json();
-
-                showModalSuggestions(cardNames);
-            } catch (error) {
-                console.error(error);
-                modalCardSuggestions.innerHTML = '';
-            }
-        }, 400);
-    });
-
-
-    // ADD CARD SCRYFALL DATA
-
-    // Fetches the selected card and fills the Add Card modal with its information.
-    async function fillModalCard(cardName) {
-        try {
-            const response = await fetch(
-                `/cards/scryfall-card?name=${encodeURIComponent(cardName)}`
-            );
-
-            if (!response.ok) {
-                throw new Error(
-                    'Unable to load card information.'
-                );
-            }
-
-            const card = await response.json();
-
-            fillModalCardFields(card);
-
-            await loadModalPrintings(
-                card.oracle_id,
-                card.id
-            );
-
-            modalCardDetails.classList.remove('d-none');
-            modalAddCardButton.disabled = false;
-        } catch (error) {
-            console.error(error);
-        }
-    }
-
-
-    // ADD CARD PRINTING SELECTION
-
-    // Loads the selected printing and updates the Add Card preview.
-    modalPrinting.addEventListener('change', async () => {
-        const scryfallId = modalPrinting.value;
-
-        if (!scryfallId) {
-            return;
-        }
-
-        try {
-            const response = await fetch(
-                `/cards/printing/${encodeURIComponent(scryfallId)}`
-            );
-
-            if (!response.ok) {
-                throw new Error(
-                    'Unable to load selected printing.'
-                );
-            }
-
-            const card = await response.json();
-
-            fillModalCardFields(card);
-        } catch (error) {
-            console.error(error);
-        }
-    });
-
-
-    // ADD CARD HELPER FUNCTIONS
-
-    // Creates clickable autocomplete suggestions inside the Add Card modal.
-    function showModalSuggestions(cardNames) {
-        modalCardSuggestions.innerHTML = '';
-
-        for (const cardName of cardNames) {
-            const suggestion =
-                document.createElement('button');
-
-            suggestion.type = 'button';
-
-            suggestion.className =
-                'list-group-item list-group-item-action';
-
-            suggestion.textContent = cardName;
-
-            suggestion.addEventListener('click', async () => {
-                modalCardNameInput.value = cardName;
-                modalCardSuggestions.innerHTML = '';
-
-                await fillModalCard(cardName);
-            });
-
-            modalCardSuggestions.appendChild(suggestion);
-        }
-    }
-
-    // Loads available printings into the Add Card printing dropdown.
-    async function loadModalPrintings(
-        oracleId,
-        selectedScryfallId
-    ) {
-        modalPrinting.innerHTML = '';
-        modalPrinting.disabled = true;
-
-        try {
-            const response = await fetch(
-                `/cards/printings/${encodeURIComponent(oracleId)}`
-            );
-
-            if (!response.ok) {
-                throw new Error(
-                    'Unable to load card printings.'
-                );
-            }
-
-            const printings = await response.json();
-
-            for (const printing of printings) {
-                const option =
-                    document.createElement('option');
-
-                option.value =
-                    printing.id;
-
-                option.textContent =
-                    `${printing.set_name} ` +
-                    `(${printing.set.toUpperCase()}) ` +
-                    `#${printing.collector_number}`;
-
-                option.selected =
-                    printing.id === selectedScryfallId;
-
-                modalPrinting.appendChild(option);
-            }
-
-            modalPrinting.disabled = false;
-
-        } catch (error) {
-            console.error(error);
-
-            modalPrinting.innerHTML =
-                '<option value="">Unable to load printings</option>';
-
-            modalPrinting.disabled = true;
-        }
-    }
-
-    function getCardImage(card) {
-        return (
-            card.image_uris?.normal ||
-            card.image_uris?.large ||
-            card.card_faces?.[0]?.image_uris?.normal ||
-            card.card_faces?.[0]?.image_uris?.large ||
-            ''
-        );
-    }
-
-    function hasBackFace(card) {
-        return (
-            Array.isArray(card.card_faces) &&
-            card.card_faces.length > 1 &&
-            Boolean(card.card_faces[1]?.image_uris)
-        );
-    }
-
-    function fillModalCardFields(card) {
-        currentPreviewCard = card;
-        modalShowingBackFace = false;
-
-        modalScryfallId.value =
-            card.id || '';
-
-        modalCardImage.src =
-            getCardImage(card);
-
-        if (hasBackFace(card)) {
-            modalFlipCardButton.classList.remove('d-none');
-        } else {
-            modalFlipCardButton.classList.add('d-none');
-        }
-
-        modalCardTitle.textContent =
-            card.name || '';
-
-        modalCardManaCost.innerHTML =
-            renderManaSymbols(
-                getCardManaCost(card)
-            );
-
-        modalCardTypeLine.textContent =
-            getCardTypeLine(card);
-
-        modalCardOracleText.innerHTML =
-            renderManaSymbols(
-                getCardOracleText(card)
-            );
-
-        fillModalFinishes(
-            card.finishes || []
-        );
-
-        fillLegalityTable(
-            modalCardLegalities,
-            card.legalities || {}
-        );
-    }
-
-    // Populates the Finish dropdown with finishes supported by the selected printing.
-    function fillModalFinishes(finishes) {
-        modalFinish.innerHTML = '';
-
-        if (finishes.length === 0) {
-            modalFinish.disabled = true;
-
-            const option = document.createElement('option');
-
-            option.value = '';
-            option.textContent = 'No finishes available';
-
-            modalFinish.appendChild(option);
-
-            return;
-        }
-
-        for (const finish of finishes) {
-            const option = document.createElement('option');
-
-            option.value = finish;
-
-            option.textContent =
-                finish.charAt(0).toUpperCase() +
-                finish.slice(1);
-
-            modalFinish.appendChild(option);
-        }
-
-        modalFinish.disabled = false;
-    }
-
-    // Resets the Add Card modal whenever it is closed.
-    addCardModal.addEventListener('hidden.bs.modal', () => {
-        currentPreviewCard = null;
-        modalShowingBackFace = false;
-
-        modalFlipCardButton.classList.add('d-none');
-        modalFlipCardButton.title = 'View back face';
-
-        addCardModalForm.reset();
-
-        modalCardSuggestions.innerHTML = '';
-
-        modalCardDetails.classList.add('d-none');
-
-        modalPrinting.innerHTML = `
-            <option value="">
-                Select a card first
-            </option>
-        `;
-
-        modalPrinting.disabled = true;
-
-        modalFinish.innerHTML = `
-            <option value="">
-                Select a printing first
-            </option>
-        `;
-
-        modalFinish.disabled = true;
-
-        modalCardImage.removeAttribute('src');
-
-        modalCardTitle.textContent = '';
-
-        modalCardManaCost.innerHTML = '';
-
-        modalCardTypeLine.textContent = '';
-
-        modalCardOracleText.innerHTML = '';
-
-        modalAddCardButton.disabled = true;
-    });
-
-
-    // CARD DETAILS MODAL
-
-    const detailsCardImage =
-        document.querySelector('#detailsCardImage');
-
-    const detailsFlipCardButton =
-        document.querySelector('#detailsFlipCardButton');
-
-    const detailsCardTitle =
-        document.querySelector('#detailsCardTitle');
-
-    const detailsManaCost =
-        document.querySelector('#detailsManaCost');
-
-    const detailsCardTypeLine =
-        document.querySelector('#detailsCardTypeLine');
-
-    const detailsCardOracleText =
-        document.querySelector('#detailsCardOracleText');
-
-    const detailsCardSet =
-        document.querySelector('#detailsCardSet');
-
-    const detailsQuantityForm =
-        document.querySelector('#detailsQuantityForm');
-
-    const detailsQuantity =
-        document.querySelector('#detailsQuantity');
-
-    const detailsCardLegalities =
-        document.querySelector('#detailsCardLegalities');
-
-    const detailsUpdatedAt =
-        document.querySelector('#detailsUpdatedAt');
-
-    const detailsEditButton =
-        document.querySelector('#detailsEditButton');
-
-    const detailsDeleteForm =
-        document.querySelector('#detailsDeleteForm');
-
-
-    // Opens the Card Details modal and loads the selected card.
-    document.querySelectorAll('.card-details-button').forEach(button => {
-        button.addEventListener('click', async () => {
-            const cardId = button.dataset.cardId;
-
-            try {
-                const response = await fetch(
-                    `/cards/${encodeURIComponent(cardId)}/data`
-                );
-
-                if (!response.ok) {
-                    throw new Error(
-                        'Unable to load card information.'
-                    );
-                }
-
-                const card = await response.json();
-
-                fillCardDetailsModal(card);
-            } catch (error) {
-                console.error(error);
-            }
-        });
-    });
-
-
-    // Populates the Card Details modal with information from MongoDB.
-    function fillCardDetailsModal(card) {
-        currentDetailsCard = card;
-        detailsShowingBackFace = false;
-
-        detailsCardImage.src =
-            card.imageUrl || '';
-
-        if (card.backImageUrl) {
-            detailsFlipCardButton.classList.remove('d-none');
-        } else {
-            detailsFlipCardButton.classList.add('d-none');
-        }
-
-        detailsCardImage.alt =
-            card.name || 'Selected card';
-
-        detailsCardTitle.textContent =
-            card.name;
-
-        detailsManaCost.innerHTML =
-            renderManaSymbols(card.manaCost || '');
-
-        detailsCardTypeLine.textContent =
-            card.typeLine || '';
-
-        detailsCardOracleText.innerHTML =
-            renderManaSymbols(card.oracleText || '');
-
-        detailsCardSet.textContent =
-            `${card.setName || ''} ` +
-            `${card.setCode ? `(${card.setCode.toUpperCase()})` : ''} ` +
-            `${card.collectorNumber ? `#${card.collectorNumber}` : ''}`;
-
-        detailsUpdatedAt.textContent =
-            card.updatedAt
-                ? `Updated at: ${new Date(card.updatedAt).toLocaleString()}`
-                : '';
-
-        fillLegalityTable(
-            detailsCardLegalities,
-            card.legalities || {}
-        );
-
-        detailsQuantity.value =
-            card.quantity;
-
-        detailsQuantity.defaultValue =
-            card.quantity;
-
-        detailsQuantityForm.action =
-            `/cards/${card._id}/quantity?_method=PATCH`;
-
-        detailsDeleteForm.action =
-            `/cards/${card._id}?_method=DELETE`;
-    }
-
-    async function fillEditCardModal(card) {
-        editCardName.value =
-            card.name || '';
-
-        editQuantity.value =
-            card.quantity || 1;
-
-        editCardImage.src =
-            getCardImage(card);
-
-        editCardImage.alt =
-            card.name || 'Card preview';
-
-        editCardTitle.textContent =
-            card.name || '';
-
-        editCardManaCost.innerHTML =
-            renderManaSymbols(card.manaCost || '');
-
-        editCardTypeLine.textContent =
-            card.typeLine || '';
-
-        editCardOracleText.innerHTML =
-            renderManaSymbols(card.oracleText || '');
-
-        editCardSet.textContent =
-            `${card.setName || ''} ` +
-            `${card.setCode ? `(${card.setCode.toUpperCase()})` : ''} ` +
-            `${card.collectorNumber ? `#${card.collectorNumber}` : ''}`;
-
-        await loadEditPrintings(
-            card.oracleId,
-            card.scryfallId
-        );
-
-        await loadCurrentEditFinish(card);
-    }
-
-    // Loads all available printings for the card being edited.
-    async function loadEditPrintings(
-        oracleId,
-        selectedScryfallId
-    ) {
-        editPrinting.innerHTML = '';
-        editPrinting.disabled = true;
-
-        try {
-            const response = await fetch(
-                `/cards/printings/${encodeURIComponent(oracleId)}`
-            );
-
-            if (!response.ok) {
-                throw new Error(
-                    'Unable to load card printings.'
-                );
-            }
-
-            const printings = await response.json();
-
-            for (const printing of printings) {
-                const option =
-                    document.createElement('option');
-
-                option.value =
-                    printing.id;
-
-                option.textContent =
-                    `${printing.set_name} ` +
-                    `(${printing.set.toUpperCase()}) ` +
-                    `#${printing.collector_number}`;
-
-                option.selected =
-                    printing.id === selectedScryfallId;
-
-                editPrinting.appendChild(option);
-            }
-
-            editPrinting.disabled = false;
-
-        } catch (error) {
-            console.error(error);
-
-            editPrinting.innerHTML =
-                '<option value="">Unable to load printings</option>';
-        }
-    }
-
-    // Loads the valid finishes for the card's current printing.
-    async function loadCurrentEditFinish(card) {
-        try {
-            const response = await fetch(
-                `/cards/printing/${encodeURIComponent(card.scryfallId)}`
-            );
-
-            if (!response.ok) {
-                throw new Error(
-                    'Unable to load printing information.'
-                );
-            }
-
-            const printing = await response.json();
-
-            selectedEditPrinting = printing;
-
-            fillEditFinishes(
-                printing.finishes || [],
-                card.finish
-            );
-
-        } catch (error) {
-            console.error(error);
-        }
-    }
-
-    // Populates the Edit Card finish dropdown and selects the current finish.
-    function fillEditFinishes(
-        finishes,
-        selectedFinish = ''
-    ) {
-        editFinish.innerHTML = '';
-
-        for (const finish of finishes) {
-            const option =
-                document.createElement('option');
-
-            option.value = finish;
-
-            option.textContent =
-                finish.charAt(0).toUpperCase() +
-                finish.slice(1);
-
-            option.selected =
-                finish === selectedFinish;
-
-            editFinish.appendChild(option);
-        }
-    }
-
-    // Updates the Edit Card preview when a different printing is selected.
-    function fillEditPrintingPreview(card) {
-        selectedEditPrinting = card;
-
-        editCardImage.src =
-            getCardImage(card);
-
-        editCardImage.alt =
-            card.name || 'Card preview';
-
-        editCardTitle.textContent =
-            card.name || '';
-
-        editCardManaCost.innerHTML =
-            renderManaSymbols(
-                getCardManaCost(card)
-            );
-
-        editCardTypeLine.textContent =
-            getCardTypeLine(card);
-
-        editCardOracleText.innerHTML =
-            renderManaSymbols(
-                getCardOracleText(card)
-            );
-
-        editCardSet.textContent =
-            `${card.set_name || ''} ` +
-            `(${(card.set || '').toUpperCase()}) ` +
-            `#${card.collector_number || ''}`;
-
-        fillEditFinishes(
-            card.finishes || []
-        );
-    }
-
-    function getCardManaCost(card) {
-        return (
-            card.mana_cost ||
-            card.card_faces?.[0]?.mana_cost ||
-            ''
-        );
-    }
-
-
-    function getCardTypeLine(card) {
-        return (
-            card.type_line ||
-            card.card_faces?.[0]?.type_line ||
-            ''
-        );
-    }
-
-
-    function getCardOracleText(card) {
-        if (card.oracle_text) {
-            return card.oracle_text;
-        }
-
-        if (card.card_faces) {
-            return card.card_faces
-                .map(face => face.oracle_text || '')
-                .filter(Boolean)
-                .join('<br><br>');
-        }
-
-        return '';
-    }
-
-    // Opens the Edit Card modal using the card currently shown in Card Details.
-    detailsEditButton.addEventListener('click', async () => {
-        if (!currentDetailsCard) {
-            return;
-        }
-
-        try {
-            await fillEditCardModal(currentDetailsCard);
-
-            const detailsModal =
-                bootstrap.Modal.getInstance(
-                    document.querySelector('#cardDetailsModal')
-                );
-
-            detailsModal.hide();
-
-            document
-                .querySelector('#cardDetailsModal')
-                .addEventListener(
-                    'hidden.bs.modal',
-                    () => {
-                        const editModal =
-                            bootstrap.Modal.getOrCreateInstance(
-                                editCardModalElement
-                            );
-
-                        editModal.show();
-                    },
-                    { once: true }
-                );
-
-        } catch (error) {
-            console.error(error);
-        }
-    });
-
-
-    // Prevents the Card Details quantity form from navigating to JSON.
-    detailsQuantityForm.addEventListener('submit', event => {
-        event.preventDefault();
-    });
-
-
-    // Updates quantity from inside the Card Details modal without reloading.
-    detailsQuantity.addEventListener('change', async () => {
-        const previousQuantity =
-            detailsQuantity.defaultValue;
-
-        try {
-            const response = await fetch(
-                detailsQuantityForm.action,
-                {
-                    method: 'POST',
-                    body: new URLSearchParams(
-                        new FormData(detailsQuantityForm)
-                    ),
-                    headers: {
-                        'Accept': 'application/json'
-                    }
-                }
-            );
-
-            if (!response.ok) {
-                throw new Error(
-                    'Unable to update quantity.'
-                );
-            }
-
-            const result = await response.json();
-
-            detailsQuantity.value =
-                result.quantity;
-
-            detailsQuantity.defaultValue =
-                result.quantity;
-
-            const collectionCard =
-                document.querySelector(
-                    `.collection-card .card-details-button[data-card-id="${currentDetailsCard._id}"]`
-                )?.closest('.collection-card');
-
-            if (collectionCard) {
-                const collectionQuantityInput =
-                    collectionCard.querySelector(
-                        '.quantity-overlay input[name="quantity"]'
-                    );
-
-                if (collectionQuantityInput) {
-                    collectionQuantityInput.value =
-                        result.quantity;
-
-                    collectionQuantityInput.defaultValue =
-                        result.quantity;
-                }
-
-                collectionCard.dataset.quantity =
-                    result.quantity;
-            }
-
-        } catch (error) {
-            console.error(error);
-
-            detailsQuantity.value =
-                previousQuantity;
-        }
-    });
-
-    // EDIT CARD MODAL
-
-    const editCardModalElement =
-        document.querySelector('#editCardModal');
-
-    const editCardModalForm =
-        document.querySelector('#editCardModalForm');
-
-    const editCardName =
-        document.querySelector('#editCardName');
-
-    const editPrinting =
-        document.querySelector('#editPrinting');
-
-    const editFinish =
-        document.querySelector('#editFinish');
-
-    const editQuantity =
-        document.querySelector('#editQuantity');
-
-    const editCardImage =
-        document.querySelector('#editCardImage');
-
-    const editCardTitle =
-        document.querySelector('#editCardTitle');
-
-    const editCardManaCost =
-        document.querySelector('#editCardManaCost');
-
-    const editCardTypeLine =
-        document.querySelector('#editCardTypeLine');
-
-    const editCardOracleText =
-        document.querySelector('#editCardOracleText');
-
-    const editCardSet =
-        document.querySelector('#editCardSet');
-
-    const editCardSaveButton =
-        document.querySelector('#editCardSaveButton');
-
-    let currentDetailsCard = null;
-    let detailsShowingBackFace = false;
-    let selectedEditPrinting = null;
-
-
-    // Updates the Edit Card preview when a different printing is selected.
-    editPrinting.addEventListener('change', async () => {
-        const scryfallId = editPrinting.value;
-
-        if (!scryfallId) {
-            return;
-        }
-
-        try {
-            const response = await fetch(
-                `/cards/printing/${encodeURIComponent(scryfallId)}`
-            );
-
-            if (!response.ok) {
-                throw new Error(
-                    'Unable to load selected printing.'
-                );
-            }
-
-            const card = await response.json();
-
-            fillEditPrintingPreview(card);
-
-        } catch (error) {
-            console.error(error);
-        }
-    });
-
-    // Saves printing, finish, and quantity changes for the current card.
-    editCardModalForm.addEventListener('submit', async event => {
-        event.preventDefault();
-
-        if (
-            !currentDetailsCard ||
-            !selectedEditPrinting
-        ) {
-            return;
-        }
-
-        try {
-            editCardSaveButton.disabled = true;
-
-            const body = new URLSearchParams();
-
-            body.append(
-                'scryfallId',
-                selectedEditPrinting.id
-            );
-
-            body.append(
-                'finish',
-                editFinish.value
-            );
-
-            body.append(
-                'quantity',
-                editQuantity.value
-            );
-
-            const response = await fetch(
-                `/cards/${encodeURIComponent(currentDetailsCard._id)}?_method=PATCH`,
-                {
-                    method: 'POST',
-                    body,
-                    headers: {
-                        'Accept': 'application/json'
-                    }
-                }
-            );
-
-            if (!response.ok) {
-                throw new Error(
-                    'Unable to save card changes.'
-                );
-            }
-
-            window.location.href = '/cards';
-
-        } catch (error) {
-            console.error(error);
-
-            editCardSaveButton.disabled = false;
-        }
-    });
-
-    modalFlipCardButton.addEventListener('click', () => {
-        if (
-            !currentPreviewCard ||
-            !hasBackFace(currentPreviewCard)
-        ) {
-            return;
-        }
-
-        modalShowingBackFace =
-            !modalShowingBackFace;
-
-        const faceIndex =
-            modalShowingBackFace ? 1 : 0;
-
-        const face =
-            currentPreviewCard.card_faces[faceIndex];
-
-        modalCardImage.src =
-            face.image_uris?.normal ||
-            face.image_uris?.large ||
-            '';
-
-        modalFlipCardButton.title =
-            modalShowingBackFace
-                ? 'View front face'
-                : 'View back face';
-    });
-
-
-    // PAGE INTERACTIONS
-
-    // Closes Add Card autocomplete suggestions when the user clicks somewhere else.
-    document.addEventListener('click', event => {
-        if (
-            event.target !== modalCardNameInput &&
-            !modalCardSuggestions.contains(event.target)
-        ) {
-            modalCardSuggestions.innerHTML = '';
-        }
-    });
-
-    // COLLECTION FILTERS AND SORTING
-
-    const collectionSearch =
-        document.querySelector('#collectionSearch');
-
-    const colorFilters =
-        document.querySelectorAll('.color-filter');
-
-    const colorlessFilter =
-        document.querySelector('#filterColorless');
-
-    const typeFilter =
-        document.querySelector('#typeFilter');
-
-    const rarityFilter =
-        document.querySelector('#rarityFilter');
-
-    const finishFilter =
-        document.querySelector('#finishFilter');
-
-    const collectionSort =
-        document.querySelector('#collectionSort');
-
-    const collectionGrid =
-        document.querySelector('#collectionGrid');
-
-    const collectionCards =
-        Array.from(
-            document.querySelectorAll('.collection-card')
-        );
-
-    detailsFlipCardButton.addEventListener('click', () => {
-        if (
-            !currentDetailsCard ||
-            !currentDetailsCard.backImageUrl
-        ) {
-            return;
-        }
-
-        detailsShowingBackFace =
-            !detailsShowingBackFace;
-
-        detailsCardImage.src =
-            detailsShowingBackFace
-                ? currentDetailsCard.backImageUrl
-                : currentDetailsCard.imageUrl;
-
-        detailsFlipCardButton.title =
-            detailsShowingBackFace
-                ? 'View front face'
-                : 'View back face';
-    });
-
-
-    // Filters the collection using the search bar and all active filters.
-    function filterCollection() {
-        const searchTerm =
-            collectionSearch.value.trim().toLowerCase();
-
-        const selectedColors =
-            Array.from(colorFilters)
-                .filter(input => input.checked)
-                .map(input => input.value);
-
-        const selectedType =
-            typeFilter.value;
-
-        const selectedRarity =
-            rarityFilter.value;
-
-        const selectedFinish =
-            finishFilter.value;
-
-        for (const card of collectionCards) {
-            const name =
-                card.dataset.name || '';
-
-            const colors =
-                card.dataset.colors
-                    ? card.dataset.colors.split(',')
-                    : [];
-
-            const types =
-                card.dataset.types
-                    ? card.dataset.types.split(',')
-                    : [];
-
-            const rarity =
-                card.dataset.rarity || '';
-
-            const finish =
-                card.dataset.finish || '';
-
-            const matchesSearch =
-                name.includes(searchTerm);
-
-            const noColorFilter =
-                selectedColors.length === 0 &&
-                !colorlessFilter.checked;
-
-            const matchesColor =
-                noColorFilter ||
-                (
-                    colorlessFilter.checked &&
-                    colors.length === 0
-                ) ||
-                (
-                    selectedColors.length > 0 &&
-                    colors.length === selectedColors.length &&
-                    selectedColors.every(color =>
-                        colors.includes(color)
-                    )
-                );
-
-            const matchesType =
-                !selectedType ||
-                types.includes(selectedType);
-
-            const matchesRarity =
-                !selectedRarity ||
-                rarity === selectedRarity;
-
-            const matchesFinish =
-                !selectedFinish ||
-                finish === selectedFinish;
-
-            const matchesAll =
-                matchesSearch &&
-                matchesColor &&
-                matchesType &&
-                matchesRarity &&
-                matchesFinish;
-
-            card.classList.toggle(
-                'd-none',
-                !matchesAll
-            );
-        }
-    }
-
-
-    // Reorders the rendered cards according to the selected sort option.
-    function sortCollection() {
-        const sortValue =
-            collectionSort.value;
-
-        const sortedCards =
-            [...collectionCards].sort((a, b) => {
-
-                if (sortValue === 'name-asc') {
-                    return a.dataset.name.localeCompare(
-                        b.dataset.name
-                    );
-                }
-
-                if (sortValue === 'name-desc') {
-                    return b.dataset.name.localeCompare(
-                        a.dataset.name
-                    );
-                }
-
-                if (sortValue === 'newest') {
-                    return Number(b.dataset.created) -
-                        Number(a.dataset.created);
-                }
-
-                if (sortValue === 'oldest') {
-                    return Number(a.dataset.created) -
-                        Number(b.dataset.created);
-                }
-
-                if (sortValue === 'quantity-desc') {
-                    return Number(b.dataset.quantity) -
-                        Number(a.dataset.quantity);
-                }
-
-                return 0;
-            });
-
-        for (const card of sortedCards) {
-            collectionGrid.appendChild(card);
-        }
-    }
-
-    // Converts MTG symbol notation into mana symbol images for display.
-    function renderManaSymbols(text = '') {
-        const symbols = {
-            W: '/images/mana/W.svg',
-            U: '/images/mana/U.svg',
-            B: '/images/mana/B.svg',
-            R: '/images/mana/R.svg',
-            G: '/images/mana/G.svg',
-            C: '/images/mana/C.svg',
-            T: '/images/mana/T.svg',
-            Q: '/images/mana/Q.svg',
-
-            X: '/images/mana/X.svg',
-            Y: '/images/mana/Y.svg',
-
-            0: '/images/mana/0.svg',
-            1: '/images/mana/1.svg',
-            2: '/images/mana/2.svg',
-            3: '/images/mana/3.svg',
-            4: '/images/mana/4.svg',
-            5: '/images/mana/5.svg',
-            6: '/images/mana/6.svg',
-            7: '/images/mana/7.svg',
-            8: '/images/mana/8.svg',
-            9: '/images/mana/9.svg',
-            10: '/images/mana/10.svg',
-            11: '/images/mana/11.svg',
-            12: '/images/mana/12.svg',
-            13: '/images/mana/13.svg',
-            14: '/images/mana/14.svg',
-            15: '/images/mana/15.svg',
-            16: '/images/mana/16.svg',
-            17: '/images/mana/17.svg',
-            18: '/images/mana/18.svg',
-            19: '/images/mana/19.svg',
-            20: '/images/mana/20.svg',
-
-            'W/U': '/images/mana/WU.svg',
-            'W/B': '/images/mana/WB.svg',
-            'U/B': '/images/mana/UB.svg',
-            'U/R': '/images/mana/UR.svg',
-            'B/R': '/images/mana/BR.svg',
-            'B/G': '/images/mana/BG.svg',
-            'R/G': '/images/mana/RG.svg',
-            'R/W': '/images/mana/RW.svg',
-            'G/W': '/images/mana/GW.svg',
-            'G/U': '/images/mana/GU.svg'
-        };
-
-        return text.replace(/\{([^}]+)\}/g, (match, symbol) => {
-            const imageUrl = symbols[symbol];
-
-            if (!imageUrl) {
-                return match;
-            }
-
-            return `<img src="${imageUrl}" alt="{${symbol}}" class="mana-symbol-inline">`;
-        });
-    }
-
-function fillLegalityTable(container, legalities) {
-    if (!container) {
-        console.error('Legality table container was not found.');
-        return;
-    }
-
-    const formats = [
-        ['Commander', 'commander'],
-        ['Standard', 'standard'],
-        ['Pioneer', 'pioneer'],
-        ['Modern', 'modern'],
-        ['Legacy', 'legacy'],
-        ['Vintage', 'vintage'],
-        ['Pauper', 'pauper']
-    ];
-
-    container.innerHTML = '';
-
-    const leftFormats =
-        formats.slice(0, 4);
-
-    const rightFormats =
-        formats.slice(4);
-
-    for (let i = 0; i < leftFormats.length; i++) {
-        const row =
-            document.createElement('tr');
-
-        // Left format.
-        const [leftLabel, leftKey] =
-            leftFormats[i];
-
-        const leftLegality =
-            legalities[leftKey] || 'not_legal';
-
-        const leftFormatCell =
-            document.createElement('td');
-
-        const leftLegalityCell =
-            document.createElement('td');
-
-        leftFormatCell.textContent =
-            leftLabel;
-
-        leftLegalityCell.textContent =
-            formatLegality(leftLegality);
-
-        leftLegalityCell.classList.add(
-            legalityClass(leftLegality)
-        );
-
-        row.appendChild(leftFormatCell);
-        row.appendChild(leftLegalityCell);
-
-
-        // Right format.
-        if (rightFormats[i]) {
-            const [rightLabel, rightKey] =
-                rightFormats[i];
-
-            const rightLegality =
-                legalities[rightKey] || 'not_legal';
-
-            const rightFormatCell =
-                document.createElement('td');
-
-            const rightLegalityCell =
-                document.createElement('td');
-
-            rightFormatCell.textContent =
-                rightLabel;
-
-            rightLegalityCell.textContent =
-                formatLegality(rightLegality);
-
-            rightLegalityCell.classList.add(
-                legalityClass(rightLegality)
-            );
-
-            row.appendChild(rightFormatCell);
-            row.appendChild(rightLegalityCell);
-
-        } else {
-            row.appendChild(
-                document.createElement('td')
-            );
-
-            row.appendChild(
-                document.createElement('td')
-            );
-        }
-
-        container.appendChild(row);
-    }
-}
-
-    function formatLegality(value) {
-        const labels = {
-            legal: 'Legal',
-            not_legal: 'Not Legal',
-            banned: 'Banned',
-            restricted: 'Restricted'
-        };
-
-        return labels[value] || value;
-    }
-
-    function legalityClass(value) {
-        if (value === 'legal') {
-            return 'text-success';
-        }
-
-        if (value === 'banned') {
-            return 'text-danger';
-        }
-
-        if (value === 'restricted') {
-            return 'text-warning';
-        }
-
-        return 'text-body-secondary';
-    }
-
-
-    // Runs the same filtering function whenever any filter changes.
-    collectionSearch.addEventListener(
-        'input',
-        filterCollection
-    );
-
-    colorFilters.forEach(input => {
-        input.addEventListener(
-            'change',
-            filterCollection
-        );
-    });
-
-    colorlessFilter.addEventListener(
-        'change',
-        filterCollection
-    );
-
-    typeFilter.addEventListener(
-        'change',
-        filterCollection
-    );
-
-    rarityFilter.addEventListener(
-        'change',
-        filterCollection
-    );
-
-    finishFilter.addEventListener(
-        'change',
-        filterCollection
-    );
-
-    collectionSort.addEventListener(
-        'change',
-        sortCollection
-    );
-</script>
+<script src="/javascripts/shared.js"></script>
+<script src="/javascripts/cardDisplay.js"></script>
+<script src="/javascripts/collection.js"></script>

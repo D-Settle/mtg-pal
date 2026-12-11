@@ -1,0 +1,294 @@
+<%- layout('layouts/boilerplate') %>
+
+<%
+    const hasCommander = deck.commanders.length > 0;
+    const mainboardSize = DECK_SIZE - Math.max(deck.commanders.length, 1);
+    const deckProblems = validation.problems.filter(problem => !problem.entryId);
+    const cardProblemCount = validation.problems.length - deckProblems.length;
+%>
+
+<!-- Deck name, color identity, status, and deck actions. -->
+<div class="d-flex flex-wrap align-items-center gap-3 mb-4">
+
+    <a href="/decks" class="btn btn-outline-secondary btn-sm">← Decks</a>
+
+    <h1 class="mb-0"><%= deck.name %></h1>
+
+    <%- include('colorIdentity', { identity: validation.identity, hasCommander }) %>
+
+    <%- include('status', { validation }) %>
+
+    <div class="d-flex gap-2 ms-auto">
+        <button
+            class="btn btn-outline-light btn-sm"
+            type="button"
+            data-bs-toggle="collapse"
+            data-bs-target="#renameDeck"
+        >
+            Rename
+        </button>
+
+        <form
+            action="/decks/<%= deck._id %>?_method=DELETE"
+            method="POST"
+            data-confirm="Delete <%= deck.name %>? This can't be undone."
+        >
+            <button class="btn btn-outline-danger btn-sm">Delete Deck</button>
+        </form>
+    </div>
+
+    <form
+        action="/decks/<%= deck._id %>?_method=PATCH"
+        method="POST"
+        class="collapse w-100"
+        id="renameDeck"
+    >
+        <div class="d-flex gap-2">
+            <input
+                class="form-control"
+                name="name"
+                value="<%= deck.name %>"
+                maxlength="60"
+                aria-label="Deck name"
+                required
+            >
+            <button class="btn btn-primary">Save</button>
+        </div>
+    </form>
+
+</div>
+
+<div class="row g-4">
+
+    <div class="col-lg-8">
+
+        <!-- Card search: pick a card, then add it to the deck, sideboard,
+             or command zone. -->
+        <div class="card mb-4">
+            <div class="card-body">
+
+                <label class="form-label" for="deckCardSearch">
+                    <%= hasCommander ? 'Add a card' : 'Search for your commander' %>
+                </label>
+
+                <div class="position-relative">
+                    <input
+                        class="form-control"
+                        type="text"
+                        id="deckCardSearch"
+                        placeholder="Card name..."
+                        autocomplete="off"
+                        autofocus
+                    >
+
+                    <div
+                        id="deckCardSuggestions"
+                        class="list-group position-absolute w-100"
+                        style="z-index: 1100;"
+                    ></div>
+                </div>
+
+                <div id="deckSelectedCard" class="d-none mt-3">
+                    <div class="d-flex gap-3">
+
+                        <img
+                            id="deckSelectedImage"
+                            class="deck-selected-image rounded"
+                            alt=""
+                        >
+
+                        <div class="flex-grow-1">
+                            <div class="fw-semibold" id="deckSelectedName"></div>
+                            <div class="small text-body-secondary mb-3" id="deckSelectedType"></div>
+
+                            <div class="d-flex flex-wrap gap-2">
+
+                                <form
+                                    action="/decks/<%= deck._id %>/cards"
+                                    method="POST"
+                                    class="d-flex gap-2"
+                                >
+                                    <input type="hidden" name="scryfallId" class="selected-scryfall-id">
+
+                                    <input
+                                        class="form-control form-control-sm text-center"
+                                        type="number"
+                                        name="quantity"
+                                        value="1"
+                                        min="1"
+                                        step="1"
+                                        style="width: 70px;"
+                                        aria-label="Quantity"
+                                    >
+
+                                    <button
+                                        class="btn btn-primary btn-sm text-nowrap"
+                                        name="board"
+                                        value="mainboard"
+                                    >
+                                        Add to Deck
+                                    </button>
+
+                                    <button
+                                        class="btn btn-outline-light btn-sm text-nowrap"
+                                        name="board"
+                                        value="sideboard"
+                                    >
+                                        Add to Sideboard
+                                    </button>
+                                </form>
+
+                                <form
+                                    action="/decks/<%= deck._id %>/commanders"
+                                    method="POST"
+                                >
+                                    <input type="hidden" name="scryfallId" class="selected-scryfall-id">
+
+                                    <button class="btn btn-warning btn-sm text-nowrap">
+                                        <%= hasCommander ? 'Add as Second Commander' : 'Set as Commander' %>
+                                    </button>
+                                </form>
+
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- Problems that aren't about one specific card. -->
+        <% if (deckProblems.length > 0 || cardProblemCount > 0) { %>
+            <div class="alert alert-warning">
+                <ul class="mb-0">
+                    <% for (const problem of deckProblems) { %>
+                        <li><%= problem.message %></li>
+                    <% } %>
+
+                    <% if (cardProblemCount > 0) { %>
+                        <li>
+                            <%= cardProblemCount %> card<%= cardProblemCount === 1 ? '' : 's' %>
+                            break the deck's rules (highlighted below; hover for details).
+                        </li>
+                    <% } %>
+                </ul>
+            </div>
+        <% } %>
+
+        <!-- Commanders. -->
+        <h2 class="h4">Commander<%= deck.commanders.length > 1 ? 's' : '' %></h2>
+
+        <% if (!hasCommander) { %>
+            <p class="text-body-secondary">
+                Search above for a legendary creature (or a card that can be your
+                commander). Its color identity decides which cards the deck can use.
+            </p>
+        <% } %>
+
+        <div class="row g-3 mb-4">
+            <% for (const commander of deck.commanders) { %>
+                <div class="col-6 col-md-4">
+                    <div class="deck-commander" data-image="<%= commander.imageUrl %>">
+                        <!-- Opens the commander in the Deck Card modal. -->
+                        <button
+                            type="button"
+                            class="border-0 bg-transparent p-0 w-100"
+                            title="View or change printing"
+                            data-entry-url="/decks/<%= deck._id %>/commanders/<%= commander._id %>"
+                            data-scryfall-id="<%= commander.scryfallId %>"
+                            data-oracle-id="<%= commander.oracleId %>"
+                            data-finish="<%= commander.finish %>"
+                        >
+                            <img
+                                src="<%= commander.imageUrl %>"
+                                alt="<%= commander.name %>"
+                                class="img-fluid rounded shadow"
+                            >
+                        </button>
+
+                        <form
+                            action="/decks/<%= deck._id %>/commanders/<%= commander._id %>?_method=DELETE"
+                            method="POST"
+                            class="mt-2 text-center"
+                        >
+                            <button class="btn btn-outline-danger btn-sm">Remove</button>
+                        </form>
+                    </div>
+                </div>
+            <% } %>
+        </div>
+
+        <!-- The rest of the deck, grouped by card type. -->
+        <h2 class="h4">
+            Deck
+            <small class="text-body-secondary fs-6">
+                <%= validation.counts.mainboard %> / <%= mainboardSize %>
+                (<%= validation.counts.total %> / <%= DECK_SIZE %> with commander<%= deck.commanders.length > 1 ? 's' : '' %>)
+            </small>
+        </h2>
+
+        <div class="progress mb-3" role="progressbar" aria-label="Deck size">
+            <div
+                class="progress-bar <%= validation.isComplete ? 'bg-success' : '' %>"
+                style="width: <%= Math.min(100, validation.counts.total) %>%;"
+            ></div>
+        </div>
+
+        <% if (mainboardGroups.length === 0) { %>
+            <p class="text-body-secondary">No cards yet.</p>
+        <% } %>
+
+        <% for (const group of mainboardGroups) { %>
+            <h3 class="h6 mt-3"><%= group.category %> (<%= group.count %>)</h3>
+
+            <ul class="list-group mb-2">
+                <% for (const entry of group.cards) { %>
+                    <%- include('cardRow', { entry, board: 'mainboard' }) %>
+                <% } %>
+            </ul>
+        <% } %>
+
+        <!-- Sideboard. -->
+        <h2 class="h4 mt-4">
+            Sideboard
+            <small class="text-body-secondary fs-6">
+                <%= validation.counts.sideboard %> / <%= SIDEBOARD_SIZE %>
+            </small>
+        </h2>
+
+        <% if (sideboardGroups.length === 0) { %>
+            <p class="text-body-secondary">No sideboard cards.</p>
+        <% } %>
+
+        <% for (const group of sideboardGroups) { %>
+            <h3 class="h6 mt-3"><%= group.category %> (<%= group.count %>)</h3>
+
+            <ul class="list-group mb-2">
+                <% for (const entry of group.cards) { %>
+                    <%- include('cardRow', { entry, board: 'sideboard' }) %>
+                <% } %>
+            </ul>
+        <% } %>
+
+    </div>
+
+    <!-- Card image preview for whichever card is hovered. -->
+    <div class="col-lg-4 d-none d-lg-block">
+        <div class="deck-preview">
+            <img
+                id="deckPreviewImage"
+                class="img-fluid rounded shadow"
+                src="<%= deck.commanders[0]?.imageUrl || '' %>"
+                alt=""
+            >
+        </div>
+    </div>
+
+</div>
+
+<%- include('deckCardModal') %>
+
+<script src="/javascripts/shared.js"></script>
+<script src="/javascripts/cardDisplay.js"></script>
+<script src="/javascripts/deckBuilder.js"></script>

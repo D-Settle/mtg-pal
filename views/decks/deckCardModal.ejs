@@ -1,0 +1,147 @@
+<!-- Deck Card Modal: shows a card in the deck (like the collection's Card
+     Details) and lets the user switch it to another printing or finish.
+     Behavior in public/javascripts/deckBuilder.js. -->
+<div
+    class="modal fade"
+    id="deckCardModal"
+    tabindex="-1"
+    aria-labelledby="deckCardModalLabel"
+    aria-hidden="true"
+>
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+
+            <form id="deckCardForm" method="POST">
+
+                <!-- Only used for deck/sideboard cards; commander routes ignore it. -->
+                <input type="hidden" name="action" value="printing">
+
+                <div class="modal-header">
+                    <h2 class="modal-title fs-4" id="deckCardModalLabel">
+                        Card Details
+                    </h2>
+
+                    <button
+                        type="button"
+                        class="btn-close"
+                        data-bs-dismiss="modal"
+                        aria-label="Close"
+                    ></button>
+                </div>
+
+                <div class="modal-body">
+
+                    <!-- Printing and finish used by this deck. -->
+                    <div class="row mb-3">
+                        <div class="col">
+                            <label class="form-label" for="deckCardPrinting">
+                                Printing
+                            </label>
+
+                            <select
+                                class="form-select"
+                                id="deckCardPrinting"
+                                name="scryfallId"
+                            ></select>
+                        </div>
+
+                        <div class="col-auto">
+                            <label class="form-label" for="deckCardFinish">
+                                Finish
+                            </label>
+
+                            <select
+                                class="form-select"
+                                id="deckCardFinish"
+                                name="finish"
+                            ></select>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="row g-0">
+
+                            <!-- Card image, printing, and prices. -->
+                            <div class="col-md-4">
+
+                                <div class="image-wrapper">
+                                    <img
+                                        id="deckCardImage"
+                                        class="img-fluid rounded-start"
+                                        alt=""
+                                    >
+
+                                    <button
+                                        type="button"
+                                        id="deckCardFlipButton"
+                                        class="btn btn-dark card-flip-button d-none"
+                                        aria-label="Flip card"
+                                        title="View back face"
+                                    >
+                                        ↻
+                                    </button>
+                                </div>
+
+                                <div class="text-center mt-2 px-2">
+                                    <small class="text-body-secondary" id="deckCardSet"></small>
+                                </div>
+
+                                <div class="card-prices px-2 py-2" id="deckCardPrices"></div>
+
+                            </div>
+
+                            <!-- Card information. -->
+                            <div class="col-md-8">
+                                <div class="card-body">
+
+                                    <div class="d-flex align-items-center justify-content-between mb-2">
+                                        <h3 class="card-title mb-0" id="deckCardTitle"></h3>
+                                        <div class="mana-cost" id="deckCardManaCost"></div>
+                                    </div>
+
+                                    <p class="card-text" id="deckCardTypeLine"></p>
+
+                                    <p class="card-text oracle-text" id="deckCardOracleText"></p>
+
+                                    <div class="mt-4">
+                                        <h6 class="mb-2">Format Legalities</h6>
+
+                                        <div class="table-responsive">
+                                            <table class="table table-sm table-bordered align-middle mb-0 legality-table">
+                                                <tbody id="deckCardLegalities"></tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+
+                </div>
+
+                <div class="modal-footer">
+                    <button
+                        type="button"
+                        class="btn btn-secondary"
+                        data-bs-dismiss="modal"
+                    >
+                        Close
+                    </button>
+
+                    <button
+                        type="submit"
+                        class="btn btn-success"
+                        id="deckCardSaveButton"
+                        disabled
+                    >
+                        Save Printing
+                    </button>
+                </div>
+
+            </form>
+
+        </div>
+    </div>
+</div>

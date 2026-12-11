@@ -3,6 +3,14 @@ const Schema = mongoose.Schema;
 
 const CardSchema = new Schema(
 {
+    // The user whose collection this card belongs to.
+    owner: {
+        type: Schema.Types.ObjectId,
+        ref: "User",
+        required: [true, "Card owner is required."],
+        index: true
+    },
+
     name: {
         type: String,
         required: [true, "Card name is required."],
@@ -93,7 +101,10 @@ const CardSchema = new Schema(
     rarity: {
         type: String,
         enum: {
-            values: ["Common", "Uncommon", "Rare", "Mythic"],
+            // Scryfall's rarities, capitalized. "Special" covers cards like
+            // Time Spiral's timeshifted reprints; "Bonus" covers a few
+            // online-only printings (e.g. the Power Nine in Vintage Masters).
+            values: ["Common", "Uncommon", "Rare", "Mythic", "Special", "Bonus"],
             message: "{VALUE} is not a valid rarity."
         }
     },

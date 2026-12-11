@@ -6,6 +6,7 @@
 }
 
 .quantity-overlay {
+    z-index: 10;
     opacity: 0;
     transform: translateY(-5px);
     transition: opacity .2s ease, transform .2s ease;
@@ -16,10 +17,6 @@
 .quantity-overlay:focus-within {
     opacity: 1;
     transform: translateY(0);
-}
-
-.quantity-overlay {
-    z-index: 10;
 }
 
 .quantity-input {
@@ -127,10 +124,6 @@
     opacity: 0.8;
 }
 
-.image-wrapper {
-    position: relative;
-}
-
 .card-flip-button {
     position: absolute;
     bottom: 10px;
@@ -142,4 +135,131 @@
 
 .image-wrapper:hover .card-flip-button {
     opacity: 1;
+}
+
+/* Card prices */
+
+.card-prices {
+    font-size: 0.875rem;
+}
+
+.card-prices:empty {
+    display: none;
+}
+
+.price-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 0.25rem 0;
+    border-bottom: 1px solid var(--bs-border-color-translucent);
+}
+
+.price-row:last-of-type {
+    border-bottom: 0;
+}
+
+.price-value {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Store logos used on the price toggle buttons. */
+.vendor-logo {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    display: block;
+}
+
+/* Prices under each card in the collection grid. */
+.collection-card-prices {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+    font-size: 0.875rem;
+}
+
+.collection-price {
+    display: none;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 0.5rem;
+    color: inherit;
+    text-decoration: none;
+}
+
+.collection-price[href]:hover {
+    text-decoration: underline;
+}
+
+#collectionGrid.show-tcgplayer .collection-price[data-source="tcgplayer"],
+#collectionGrid.show-cardKingdom .collection-price[data-source="cardKingdom"] {
+    display: inline-flex;
+}
+
+.vendor-logo-sm {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+}
+
+
+/* Decks list */
+
+.deck-tile {
+    transition: transform .15s ease;
+}
+
+.deck-tile:hover {
+    transform: translateY(-3px);
+}
+
+.deck-tile-placeholder {
+    aspect-ratio: 488 / 680;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bs-tertiary-bg);
+    color: var(--bs-secondary-color);
+}
+
+.mana-symbol-small {
+    width: 18px;
+    height: 18px;
+}
+
+/* Deck builder */
+
+.deck-selected-image {
+    width: 120px;
+    height: auto;
+}
+
+.deck-card-row {
+    padding-top: 0.35rem;
+    padding-bottom: 0.35rem;
+}
+
+.deck-card-quantity {
+    min-width: 1.5rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: var(--bs-secondary-color);
+}
+
+.mana-cost-small .mana-symbol-inline {
+    width: 16px;
+    height: 16px;
+}
+
+.deck-card-actions .btn {
+    padding: 0 0.4rem;
+}
+
+.deck-preview {
+    position: sticky;
+    top: 90px;
 }

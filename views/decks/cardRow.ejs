@@ -1,0 +1,55 @@
+<!-- One card in the deck or sideboard: quantity, name, mana cost, and actions.
+     Hovering a row shows its image in the preview panel; clicking the name
+     opens the card (deckBuilder.js). -->
+<% const problem = problemsByEntry[String(entry._id)]; %>
+<% const cardUrl = `/decks/${deck._id}/cards/${entry._id}`; %>
+
+<li
+    class="list-group-item d-flex align-items-center gap-2 deck-card-row <%= problem ? 'list-group-item-danger' : '' %>"
+    data-image="<%= entry.imageUrl %>"
+    <% if (problem) { %>title="<%= problem %>"<% } %>
+>
+    <span class="deck-card-quantity"><%= entry.quantity %></span>
+
+    <!-- Opens the card in the Deck Card modal (to view it or change printing). -->
+    <button
+        type="button"
+        class="btn btn-link p-0 flex-grow-1 text-start text-reset text-decoration-none text-truncate deck-card-name"
+        data-entry-url="<%= cardUrl %>"
+        data-scryfall-id="<%= entry.scryfallId %>"
+        data-oracle-id="<%= entry.oracleId %>"
+        data-finish="<%= entry.finish %>"
+    >
+        <%= entry.name %>
+        <small class="text-body-secondary ms-1">
+            <%= entry.setCode.toUpperCase() %><%= entry.finish === 'nonfoil' ? '' : ` · ${entry.finish}` %>
+        </small>
+    </button>
+
+    <span class="mana-cost-small" data-mana="<%= entry.manaCost %>"></span>
+
+    <div class="d-flex gap-1 deck-card-actions">
+        <% if (allowsMultiple(entry)) { %>
+            <form action="<%= cardUrl %>?_method=PATCH" method="POST">
+                <input type="hidden" name="action" value="decrement">
+                <button class="btn btn-outline-secondary btn-sm" title="Remove one copy">−</button>
+            </form>
+
+            <form action="<%= cardUrl %>?_method=PATCH" method="POST">
+                <input type="hidden" name="action" value="increment">
+                <button class="btn btn-outline-secondary btn-sm" title="Add one copy">+</button>
+            </form>
+        <% } %>
+
+        <form action="<%= cardUrl %>?_method=PATCH" method="POST">
+            <input type="hidden" name="action" value="move">
+            <button class="btn btn-outline-secondary btn-sm" title="<%= board === 'mainboard' ? 'Move to sideboard' : 'Move to deck' %>">
+                <%= board === 'mainboard' ? '→ Side' : '→ Deck' %>
+            </button>
+        </form>
+
+        <form action="<%= cardUrl %>?_method=DELETE" method="POST">
+            <button class="btn btn-outline-danger btn-sm" title="Remove from <%= board === 'mainboard' ? 'deck' : 'sideboard' %>">✕</button>
+        </form>
+    </div>
+</li>

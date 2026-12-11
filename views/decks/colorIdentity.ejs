@@ -1,0 +1,12 @@
+<!-- A deck's color identity as mana symbols (colorless shows {C}). -->
+<% if (hasCommander) { %>
+    <span class="d-inline-flex gap-1" title="Color identity">
+        <% for (const color of (identity.length ? identity : ['C'])) { %>
+            <img
+                src="/images/mana/<%= color %>.svg"
+                alt="<%= color %>"
+                class="mana-symbol-small"
+            >
+        <% } %>
+    </span>
+<% } %>
