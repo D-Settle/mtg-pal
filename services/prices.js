@@ -19,15 +19,14 @@ const TCGPLAYER_PRICE_FIELDS = {
 };
 
 // Scryfall price data per printing: scryfallId -> { data, fetchedAt }.
-// Scryfall only updates prices once a day, so a short cache avoids
-// re-requesting every card each time the collection page loads.
-const SCRYFALL_CACHE_TTL_MS = 60 * 60 * 1000;
+// Scryfall only updates prices once a day and asks apps to cache for at
+// least 24 hours, so each printing's prices are kept that long.
+const SCRYFALL_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const scryfallPriceCache = new Map();
 
-// Scryfall's /cards/collection endpoint accepts up to 75 IDs per request
-// and is limited to 2 requests per second.
+// Scryfall's /cards/collection endpoint accepts up to 75 IDs per request.
+// Its rate limit is handled in services/scryfall.js.
 const SCRYFALL_BATCH_SIZE = 75;
-const SCRYFALL_REQUEST_DELAY_MS = 500;
 
 const CARD_KINGDOM_PRICELIST_URL =
     'https://api.cardkingdom.com/api/v2/pricelist';
@@ -202,10 +201,6 @@ async function getScryfallPriceData(scryfallIds) {
     }
 
     for (let i = 0; i < missing.length; i += SCRYFALL_BATCH_SIZE) {
-        if (i > 0) {
-            await delay(SCRYFALL_REQUEST_DELAY_MS);
-        }
-
         const printings =
             await scryfall.getCollection(missing.slice(i, i + SCRYFALL_BATCH_SIZE));
 
@@ -221,11 +216,6 @@ async function getScryfallPriceData(scryfallIds) {
     }
 
     return results;
-}
-
-
-function delay(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 

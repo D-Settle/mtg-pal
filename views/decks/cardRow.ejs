@@ -19,37 +19,55 @@
         data-scryfall-id="<%= entry.scryfallId %>"
         data-oracle-id="<%= entry.oracleId %>"
         data-finish="<%= entry.finish %>"
+        data-condition="<%= entry.condition %>"
+        data-board="<%= board %>"
+        data-quantity="<%= entry.quantity %>"
+        data-multiple="<%= allowsMultiple(entry) %>"
     >
         <%= entry.name %>
         <small class="text-body-secondary ms-1">
-            <%= entry.setCode.toUpperCase() %><%= entry.finish === 'nonfoil' ? '' : ` · ${entry.finish}` %>
+            <%= entry.setCode.toUpperCase() %><%= entry.finish === 'nonfoil' ? '' : ` · ${entry.finish}` %><%= entry.condition === 'NM' ? '' : ` · ${entry.condition}` %>
         </small>
     </button>
 
-    <span class="mana-cost-small" data-mana="<%= entry.manaCost %>"></span>
+    <!-- One copy's price at each store, filled in by deckView.js. -->
+    <span class="deck-card-prices d-none d-md-flex" data-prices-for="<%= entry._id %>">
+        <a class="deck-card-price" data-store="tcgplayer" target="_blank" rel="noopener" title="TCGplayer">
+            <img src="/images/vendors/tcgplayer.png" alt="TCGplayer" class="vendor-logo-sm">
+            <span class="deck-card-price-value">…</span>
+        </a>
+        <a class="deck-card-price" data-store="cardKingdom" target="_blank" rel="noopener" title="Card Kingdom">
+            <img src="/images/vendors/cardkingdom.png" alt="Card Kingdom" class="vendor-logo-sm">
+            <span class="deck-card-price-value">…</span>
+        </a>
+    </span>
 
-    <div class="d-flex gap-1 deck-card-actions">
-        <% if (allowsMultiple(entry)) { %>
+    <span class="mana-cost-small d-none d-sm-inline-flex" data-mana="<%= entry.manaCost %>"></span>
+
+    <% if (canEdit) { %>
+        <div class="d-flex gap-1 deck-card-actions">
+            <% if (allowsMultiple(entry)) { %>
+                <form action="<%= cardUrl %>?_method=PATCH" method="POST">
+                    <input type="hidden" name="action" value="decrement">
+                    <button class="btn btn-outline-secondary btn-sm" title="Remove one copy">−</button>
+                </form>
+
+                <form action="<%= cardUrl %>?_method=PATCH" method="POST">
+                    <input type="hidden" name="action" value="increment">
+                    <button class="btn btn-outline-secondary btn-sm" title="Add one copy">+</button>
+                </form>
+            <% } %>
+
             <form action="<%= cardUrl %>?_method=PATCH" method="POST">
-                <input type="hidden" name="action" value="decrement">
-                <button class="btn btn-outline-secondary btn-sm" title="Remove one copy">−</button>
+                <input type="hidden" name="action" value="move">
+                <button class="btn btn-outline-secondary btn-sm" title="<%= board === 'mainboard' ? 'Move to sideboard' : 'Move to deck' %>">
+                    <%= board === 'mainboard' ? '→ Side' : '→ Deck' %>
+                </button>
             </form>
 
-            <form action="<%= cardUrl %>?_method=PATCH" method="POST">
-                <input type="hidden" name="action" value="increment">
-                <button class="btn btn-outline-secondary btn-sm" title="Add one copy">+</button>
+            <form action="<%= cardUrl %>?_method=DELETE" method="POST">
+                <button class="btn btn-outline-danger btn-sm" title="Remove from <%= board === 'mainboard' ? 'deck' : 'sideboard' %>">✕</button>
             </form>
-        <% } %>
-
-        <form action="<%= cardUrl %>?_method=PATCH" method="POST">
-            <input type="hidden" name="action" value="move">
-            <button class="btn btn-outline-secondary btn-sm" title="<%= board === 'mainboard' ? 'Move to sideboard' : 'Move to deck' %>">
-                <%= board === 'mainboard' ? '→ Side' : '→ Deck' %>
-            </button>
-        </form>
-
-        <form action="<%= cardUrl %>?_method=DELETE" method="POST">
-            <button class="btn btn-outline-danger btn-sm" title="Remove from <%= board === 'mainboard' ? 'deck' : 'sideboard' %>">✕</button>
-        </form>
-    </div>
+        </div>
+    <% } %>
 </li>

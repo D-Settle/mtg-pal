@@ -1,0 +1,38 @@
+<%- layout('layouts/boilerplate') %>
+
+<%# A user's Followers or Following list. %>
+<div class="follow-list mx-auto">
+    <a
+        href="/users/<%= profile.username %>"
+        class="d-inline-flex align-items-center gap-2 text-decoration-none text-body-secondary mb-3"
+    >
+        ← <%- include('avatar', { user: profile, size: 'sm' }) %> <%= profile.name %>
+    </a>
+
+    <h1 class="h3 mb-4">
+        <%= title %>
+        <span class="text-body-secondary fw-normal">(<%= total %>)</span>
+    </h1>
+
+    <% if (!people.length) { %>
+        <p class="text-body-secondary"><%= emptyMessage %></p>
+    <% } %>
+
+    <div class="list-group">
+        <% for (const person of people) { %>
+            <a
+                href="/users/<%= person.username %>"
+                class="list-group-item list-group-item-action d-flex align-items-center gap-3"
+            >
+                <%- include('avatar', { user: person, size: 'md' }) %>
+                <span class="fw-semibold"><%= person.name %></span>
+            </a>
+        <% } %>
+    </div>
+
+    <% if (total > people.length) { %>
+        <p class="small text-body-secondary mt-3">
+            Showing the newest <%= people.length %> of <%= total %>.
+        </p>
+    <% } %>
+</div>

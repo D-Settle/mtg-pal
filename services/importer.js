@@ -21,10 +21,15 @@ const { parseCondition } = require('./conditions');
 // Lists longer than this are rejected rather than tying up the server.
 const MAX_LINES = 10000;
 
-// Scryfall's /cards/collection takes at most 75 identifiers per request and
-// asks for no more than 2 requests a second.
+// Scryfall's /cards/collection takes at most 75 identifiers per request.
+// Its rate limit is handled in services/scryfall.js.
 const BATCH_SIZE = 75;
-const REQUEST_DELAY_MS = 500;
+
+// Names the batch lookup can't find (e.g. flavor names like "Post's Citadel"
+// for Bolas's Citadel) are looked up one at a time. Scryfall allows 2 of
+// these a second (services/scryfall.js spaces them), so the cap keeps a list
+// full of typos from taking more than about 20 seconds.
+const MAX_NAMED_LOOKUPS = 40;
 
 // Where a card in a list goes. "skip" is for maybeboards, tokens, etc.
 const SECTION_NAMES = {
@@ -106,14 +111,18 @@ function parseText(lines) {
     const useBlocks = !hasMarkers && blocks.length === 2;
 
     let section = 'mainboard';
+    let sectionHasCards = false;
     let lineIndex = 0;
 
     for (const rawLine of lines) {
         lineIndex += 1;
         const line = rawLine.trim();
 
+        // A blank line ends Arena's "About" section, and a "Commander"
+        // section once it has its card(s): lists often go straight on to
+        // the deck without a "Deck" heading.
         if (!line) {
-            if (section === 'about') {
+            if (section === 'about' || (section === 'commander' && sectionHasCards)) {
                 section = 'mainboard';
             }
             continue;
@@ -123,6 +132,7 @@ function parseText(lines) {
 
         if (heading) {
             section = heading;
+            sectionHasCards = false;
             continue;
         }
 
@@ -143,6 +153,7 @@ function parseText(lines) {
         }
 
         entries.push(entry);
+        sectionHasCards = true;
     }
 
     return { entries, unreadable, mtgoStyle: useBlocks };
@@ -429,8 +440,6 @@ async function findPrintings(entries) {
         entry => ({ name: frontName(entry.name) })
     ];
 
-    let firstRequest = true;
-
     for (const strategy of strategies) {
         const pending = entries
             .filter(entry => !entry.printing)
@@ -447,11 +456,6 @@ async function findPrintings(entries) {
         const identifiers = [...unique.values()];
 
         for (let start = 0; start < identifiers.length; start += BATCH_SIZE) {
-            if (!firstRequest) {
-                await new Promise(resolve => setTimeout(resolve, REQUEST_DELAY_MS));
-            }
-            firstRequest = false;
-
             const batch = identifiers.slice(start, start + BATCH_SIZE);
             const found = await scryfall.getCards(batch);
 
@@ -469,6 +473,8 @@ async function findPrintings(entries) {
             }
         }
     }
+
+    await findByNamedLookup(entries.filter(entry => !entry.printing));
 
     for (const entry of entries) {
         if (!entry.printing) {
@@ -501,6 +507,46 @@ async function findPrintings(entries) {
     return entries;
 }
 
+// Looks up names the batch lookup couldn't find with Scryfall's exact name
+// search, which also knows flavor names: "Post's Citadel" is the Secret Lair
+// printing of Bolas's Citadel, "Zombie Thor" is God-Eternal Bontu. Tries the
+// list's set first when it gave one.
+async function findByNamedLookup(entries) {
+    const byName = new Map();
+
+    for (const entry of entries) {
+        const key = simplify(entry.name);
+        byName.set(key, [...(byName.get(key) || []), entry]);
+    }
+
+    let lookups = 0;
+
+    const lookUp = async (name, setCode) => {
+        if (lookups >= MAX_NAMED_LOOKUPS) {
+            return null;
+        }
+
+        lookups += 1;
+
+        try {
+            return await scryfall.getCardByName(name, setCode);
+        } catch (error) {
+            // 404: no card by that name (in that set).
+            return null;
+        }
+    };
+
+    for (const group of byName.values()) {
+        const { name, setCode } = group[0];
+        const printing =
+            (setCode && await lookUp(name, setCode)) || await lookUp(name);
+
+        if (printing) {
+            group.forEach(entry => { entry.printing = printing; });
+        }
+    }
+}
+
 // "Delver of Secrets // Insectile Aberration" -> "Delver of Secrets".
 // Scryfall's collection lookup only matches the first face's name.
 const frontName = name => name.split(/\s*\/\/?\s*/)[0].trim();
@@ -528,9 +574,16 @@ function matches(card, identifier) {
     return hasName(card, identifier.name);
 }
 
-// Whether a list's card name is this card: its full name or front face.
+// Whether a list's card name is this card: its full name, front face, or
+// flavor name (the name printed on crossover cards like "Post's Citadel").
 function hasName(card, name) {
-    const names = [card.name, card.name.split(' // ')[0], card.card_faces?.[0]?.name]
+    const names = [
+        card.name,
+        card.name.split(' // ')[0],
+        card.card_faces?.[0]?.name,
+        card.flavor_name,
+        card.card_faces?.[0]?.flavor_name
+    ]
         .filter(Boolean)
         .map(simplify);
 

@@ -1,0 +1,108 @@
+<!-- Profile picture editor: choose an image, drag and zoom it inside the
+     circle, then save. The browser crops and shrinks it to a small JPEG
+     (public/javascripts/avatarEditor.js) and the form posts that. -->
+<div
+    class="modal fade"
+    id="avatarModal"
+    tabindex="-1"
+    aria-labelledby="avatarModalLabel"
+    aria-hidden="true"
+>
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+
+            <form action="/users/me/avatar" method="POST" id="avatarForm">
+
+                <input type="hidden" name="avatar" id="avatarData">
+
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="avatarModalLabel">
+                        Profile Picture
+                    </h2>
+
+                    <button
+                        type="button"
+                        class="btn-close"
+                        data-bs-dismiss="modal"
+                        aria-label="Close"
+                    ></button>
+                </div>
+
+                <div class="modal-body">
+
+                    <input
+                        class="form-control mb-3"
+                        type="file"
+                        id="avatarFile"
+                        accept="image/png, image/jpeg, image/webp, image/gif"
+                        aria-label="Choose an image"
+                    >
+
+                    <!-- The editor: the image shows through the circle. -->
+                    <div class="avatar-editor mx-auto d-none" id="avatarEditor">
+                        <canvas
+                            id="avatarCanvas"
+                            width="560"
+                            height="560"
+                            aria-label="Drag to position your picture"
+                        ></canvas>
+                    </div>
+
+                    <div class="d-none mt-3" id="avatarControls">
+                        <label class="form-label small mb-1" for="avatarZoom">
+                            Zoom
+                        </label>
+                        <input
+                            type="range"
+                            class="form-range"
+                            id="avatarZoom"
+                            min="1"
+                            max="4"
+                            step="0.01"
+                            value="1"
+                        >
+
+                        <p class="form-text mb-0">
+                            Drag the picture to position it inside the circle.
+                        </p>
+                    </div>
+
+                    <div class="alert alert-danger mt-3 mb-0 d-none" id="avatarError" role="alert"></div>
+
+                </div>
+
+                <div class="modal-footer">
+                    <% if (profile.avatarUrl) { %>
+                        <%# Submits the separate form below (forms can't be nested). %>
+                        <button
+                            type="submit"
+                            class="btn btn-outline-danger me-auto"
+                            form="avatarRemoveForm"
+                        >
+                            Remove Picture
+                        </button>
+                    <% } %>
+
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        Cancel
+                    </button>
+
+                    <button type="submit" class="btn btn-primary" id="avatarSave" disabled>
+                        Save Picture
+                    </button>
+                </div>
+
+            </form>
+
+            <% if (profile.avatarUrl) { %>
+                <form
+                    action="/users/me/avatar?_method=DELETE"
+                    method="POST"
+                    id="avatarRemoveForm"
+                    data-confirm="Remove your profile picture?"
+                ></form>
+            <% } %>
+
+        </div>
+    </div>
+</div>

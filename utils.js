@@ -39,4 +39,35 @@ function parseQuantity(value) {
     return quantity;
 }
 
-module.exports = { catchAsync, httpError, findOwned, parseQuantity };
+// How long ago a date was, e.g. "just now", "5 minutes ago", "3 days ago";
+// a full date after a year.
+function timeAgo(date) {
+    const seconds = Math.max(0, (Date.now() - new Date(date).getTime()) / 1000);
+    const units = [
+        ['year', 365 * 24 * 3600],
+        ['month', 30 * 24 * 3600],
+        ['week', 7 * 24 * 3600],
+        ['day', 24 * 3600],
+        ['hour', 3600],
+        ['minute', 60]
+    ];
+
+    if (seconds < 60) {
+        return 'just now';
+    }
+
+    if (seconds >= 365 * 24 * 3600) {
+        return new Date(date).toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric'
+        });
+    }
+
+    const [unit, size] = units.find(([, unitSeconds]) => seconds >= unitSeconds);
+    const count = Math.floor(seconds / size);
+
+    return `${count} ${unit}${count === 1 ? '' : 's'} ago`;
+}
+
+module.exports = { catchAsync, httpError, findOwned, parseQuantity, timeAgo };

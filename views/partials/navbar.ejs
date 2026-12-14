@@ -1,13 +1,15 @@
 <nav class="navbar sticky-top navbar-expand-lg navbar-dark" style="background-color: #1e3a8a;">
     <div class="container-fluid">
 
-        <a class="navbar-brand" href="/">
+        <%# The logo and name are the link home. %>
+        <a class="navbar-brand d-flex align-items-center gap-2 fw-semibold" href="/">
             <img
                 src="/images/MTGPal_favicon.png"
-                alt="MTG Pal"
+                alt=""
                 width="40"
                 height="40"
             >
+            MTG Pal
         </a>
 
         <button
@@ -23,13 +25,17 @@
         </button>
 
         <div class="collapse navbar-collapse" id="navbarNavAltMarkup">
-            <div class="navbar-nav">
-                <a
-                    class="nav-link <%= currentPath === '/' ? 'fw-bold' : '' %>"
-                    href="/"
-                >
-                    Home
-                </a>
+            <div class="navbar-nav align-items-lg-center">
+                <% if (currentUser) { %>
+                    <%# Small screens: Profile leads the menu. Large screens use the picture menu on the right. %>
+                    <a
+                        class="nav-link d-flex d-lg-none align-items-center gap-2 <%= currentPath === `/users/${currentUser.username}` ? 'fw-bold' : '' %>"
+                        href="/users/<%= currentUser.username %>"
+                    >
+                        <%- include('../users/avatar', { user: currentUser, size: 'sm' }) %>
+                        Profile
+                    </a>
+                <% } %>
 
                 <a
                     class="nav-link <%= currentPath.startsWith('/cards') ? 'fw-bold' : '' %>"
@@ -44,20 +50,43 @@
                 >
                     Your Decks
                 </a>
+
+                <a
+                    class="nav-link <%= currentPath === '/life' ? 'fw-bold' : '' %>"
+                    href="/life"
+                >
+                    Life Tracker
+                </a>
             </div>
 
             <!-- Account links. -->
             <div class="navbar-nav ms-auto align-items-lg-center">
                 <% if (currentUser) { %>
-                    <span class="navbar-text me-lg-3">
-                        Signed in as <strong><%= currentUser.username %></strong>
-                    </span>
-
-                    <form action="/logout" method="POST" class="m-0">
-                        <button type="submit" class="btn btn-link nav-link">
-                            Sign Out
+                    <%# Large screens: the user's picture opens the account menu. %>
+                    <div class="nav-item dropdown d-none d-lg-block">
+                        <button
+                            class="nav-link account-menu-toggle"
+                            type="button"
+                            data-bs-toggle="dropdown"
+                            aria-expanded="false"
+                            aria-label="Account menu"
+                            title="Signed in as <%= currentUser.name %>"
+                        >
+                            <%- include('../users/avatar', { user: currentUser, size: 'md' }) %>
                         </button>
-                    </form>
+
+                        <ul class="dropdown-menu dropdown-menu-end shadow account-menu">
+                            <li class="dropdown-header">
+                                Signed in as <strong class="text-body"><%= currentUser.name %></strong>
+                            </li>
+                            <%- include('accountMenuItems', { inDropdown: true }) %>
+                        </ul>
+                    </div>
+
+                    <%# Small screens: the same choices as plain links in the collapsed menu. %>
+                    <div class="d-lg-none">
+                        <%- include('accountMenuItems', { inDropdown: false }) %>
+                    </div>
                 <% } else { %>
                     <a
                         class="nav-link <%= currentPath === '/login' ? 'fw-bold' : '' %>"

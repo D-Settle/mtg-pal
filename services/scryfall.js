@@ -27,9 +27,96 @@ const SUPERTYPES = [
 ];
 
 
-// Sends a request to Scryfall and returns the parsed JSON. Scryfall errors
-// are rethrown with Scryfall's status code and message.
+// SCRYFALL'S RULES (https://scryfall.com/docs/api/rate-limits)
+//
+// Rate limits are hard limits for the whole app, not per user: 2 requests a
+// second for /cards/search, /cards/named, /cards/random, and
+// /cards/collection, and 10 a second for everything else. Every request goes
+// through scryfallRequest, which spaces requests to each endpoint out, so
+// several users (or an import and a price load) together stay under them.
+//
+// After an HTTP 429 (too many requests) Scryfall limits access for 30
+// seconds, and ignoring 429s can get the app banned, so the app stops
+// sending requests for that long.
+//
+// Scryfall asks apps to cache data for at least 24 hours (card data and
+// prices only change daily), so GET responses are kept that long.
+
+const SLOW_ENDPOINTS = /^\/cards\/(search|named|random|collection)\b/;
+const SLOW_INTERVAL_MS = 500;
+const DEFAULT_INTERVAL_MS = 100;
+
+const RATE_LIMIT_PAUSE_MS = 30 * 1000;
+
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const CACHE_MAX_ENTRIES = 1000;
+
+// When each endpoint can next be called, by endpoint ("named", "other", ...).
+const nextRequestAt = new Map();
+
+// No requests until this time, after a 429.
+let pausedUntil = 0;
+
+// GET responses by path: { data, fetchedAt }. Oldest first, so the first
+// entry is the one to drop when the cache is full.
+const responseCache = new Map();
+
+// Waits for this request's turn under its endpoint's rate limit. Turns are
+// handed out in order, so waiting requests never bunch up.
+function waitForTurn(path) {
+    const match = path.match(SLOW_ENDPOINTS);
+    const endpoint = match ? match[1] : 'other';
+    const interval = match ? SLOW_INTERVAL_MS : DEFAULT_INTERVAL_MS;
+
+    const now = Date.now();
+    const turn = Math.max(now, nextRequestAt.get(endpoint) || 0);
+
+    nextRequestAt.set(endpoint, turn + interval);
+
+    return new Promise(resolve => setTimeout(resolve, turn - now));
+}
+
+function checkNotPaused() {
+    if (Date.now() < pausedUntil) {
+        throw httpError(503, 'Card data is busy right now. Please try again in a minute.');
+    }
+}
+
+function cachedResponse(path) {
+    const cached = responseCache.get(path);
+
+    if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
+        return cached.data;
+    }
+
+    responseCache.delete(path);
+    return null;
+}
+
+function cacheResponse(path, data) {
+    responseCache.delete(path);
+    responseCache.set(path, { data, fetchedAt: Date.now() });
+
+    if (responseCache.size > CACHE_MAX_ENTRIES) {
+        responseCache.delete(responseCache.keys().next().value);
+    }
+}
+
+// Sends a request to Scryfall and returns the parsed JSON, following the
+// rules above. Scryfall errors are rethrown with Scryfall's status code and
+// message.
 async function scryfallRequest(path, errorMessage, { method = 'GET', body } = {}) {
+    const cacheable = method === 'GET';
+    const cached = cacheable && cachedResponse(path);
+
+    if (cached) {
+        return cached;
+    }
+
+    checkNotPaused();
+    await waitForTurn(path);
+    checkNotPaused();
+
     const response = await fetch(`${SCRYFALL_API}${path}`, {
         method,
         headers: body
@@ -38,10 +125,20 @@ async function scryfallRequest(path, errorMessage, { method = 'GET', body } = {}
         body: body && JSON.stringify(body)
     });
 
+    if (response.status === 429) {
+        pausedUntil = Date.now() + RATE_LIMIT_PAUSE_MS;
+        console.warn('Scryfall rate limit hit (429); pausing requests for 30 seconds.');
+        checkNotPaused();
+    }
+
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
         throw httpError(response.status, data.details || errorMessage);
+    }
+
+    if (cacheable) {
+        cacheResponse(path, data);
     }
 
     return data;
@@ -55,10 +152,14 @@ function getPrinting(scryfallId) {
     );
 }
 
-// The default printing of a card, by exact name.
-function getCardByName(name) {
+// The default printing of a card, by exact name, optionally from one set.
+// Flavor names work too ("Post's Citadel" finds that printing of Bolas's
+// Citadel).
+function getCardByName(name, setCode) {
+    const set = setCode ? `&set=${encodeURIComponent(setCode)}` : '';
+
     return scryfallRequest(
-        `/cards/named?exact=${encodeURIComponent(name)}`,
+        `/cards/named?exact=${encodeURIComponent(name)}${set}`,
         'Unable to find that card.'
     );
 }
@@ -171,7 +272,10 @@ function toCardData(printing) {
             : undefined,
 
         imageUrl: imageOf(printing) || imageOf(faces[0]),
-        backImageUrl: imageOf(faces[1])
+        backImageUrl: imageOf(faces[1]),
+
+        // Credited wherever only the art crop is shown (Scryfall's rule).
+        artist: printing.artist || faces[0]?.artist || ''
     };
 }
 

@@ -1,0 +1,173 @@
+<%- layout('layouts/boilerplate') %>
+
+<!-- Account settings (routes/users.js): username and email, and password.
+     Changing the username, email, or password asks for the current
+     password; changing only the username's capitalization doesn't. -->
+<div class="row justify-content-center">
+    <div class="col-md-8 col-lg-6">
+
+        <h1 class="h3 mb-4">Account Settings</h1>
+
+        <!-- Username and email. -->
+        <div class="card shadow mb-4">
+            <div class="card-body p-4">
+
+                <h2 class="h5 mb-3">Profile</h2>
+
+                <form action="/account/profile" method="POST">
+
+                    <div class="mb-3">
+                        <label class="form-label" for="username">
+                            Username
+                        </label>
+
+                        <input
+                            class="form-control"
+                            type="text"
+                            id="username"
+                            name="username"
+                            value="<%= username %>"
+                            autocomplete="username"
+                            minlength="3"
+                            maxlength="30"
+                            pattern="[a-zA-Z0-9_\-]+"
+                            title="Letters, numbers, - or _"
+                            required
+                        >
+
+                        <div class="form-text">
+                            3–30 characters: letters, numbers, - or _. It shows
+                            the way you type it, but you can sign in with any
+                            capitalization.
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="email">
+                            Email
+                        </label>
+
+                        <input
+                            class="form-control"
+                            type="email"
+                            id="email"
+                            name="email"
+                            value="<%= email %>"
+                            autocomplete="email"
+                            required
+                        >
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label" for="profileCurrentPassword">
+                            Current password
+                        </label>
+
+                        <input
+                            class="form-control"
+                            type="password"
+                            id="profileCurrentPassword"
+                            name="currentPassword"
+                            autocomplete="current-password"
+                        >
+
+                        <div class="form-text">
+                            Needed to change your username or email (not for
+                            just changing capitalization). Changing your
+                            username signs out your other devices.
+                        </div>
+                    </div>
+
+                    <button class="btn btn-primary" type="submit">
+                        Save Profile
+                    </button>
+
+                </form>
+
+            </div>
+        </div>
+
+        <!-- Password. -->
+        <div class="card shadow">
+            <div class="card-body p-4">
+
+                <h2 class="h5 mb-3">Password</h2>
+
+                <form action="/account/password" method="POST">
+
+                    <!-- Lets password managers know which account this is. -->
+                    <input
+                        type="text"
+                        name="accountUsername"
+                        value="<%= currentUser.username %>"
+                        autocomplete="username"
+                        class="d-none"
+                        aria-hidden="true"
+                        tabindex="-1"
+                        readonly
+                    >
+
+                    <div class="mb-3">
+                        <label class="form-label" for="currentPassword">
+                            Current password
+                        </label>
+
+                        <input
+                            class="form-control"
+                            type="password"
+                            id="currentPassword"
+                            name="currentPassword"
+                            autocomplete="current-password"
+                            required
+                        >
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="newPassword">
+                            New password
+                        </label>
+
+                        <input
+                            class="form-control"
+                            type="password"
+                            id="newPassword"
+                            name="newPassword"
+                            autocomplete="new-password"
+                            minlength="8"
+                            required
+                        >
+
+                        <div class="form-text">At least 8 characters.</div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label" for="confirmPassword">
+                            Confirm new password
+                        </label>
+
+                        <input
+                            class="form-control"
+                            type="password"
+                            id="confirmPassword"
+                            name="confirmPassword"
+                            autocomplete="new-password"
+                            minlength="8"
+                            required
+                        >
+                    </div>
+
+                    <button class="btn btn-primary" type="submit">
+                        Change Password
+                    </button>
+
+                    <p class="form-text mb-0 mt-2">
+                        Changing your password signs out your other devices.
+                    </p>
+
+                </form>
+
+            </div>
+        </div>
+
+    </div>
+</div>

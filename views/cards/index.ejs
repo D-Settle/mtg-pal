@@ -22,9 +22,9 @@
 <div class="mb-3">
 
     <!-- Collection title, Add Card button, and search. -->
-    <div class="d-flex align-items-center gap-3 mb-3">
+    <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3 mb-3">
 
-        <h1 class="mb-0">
+        <h1 class="mb-0 text-nowrap">
             Your Collection
         </h1>
 
@@ -48,7 +48,7 @@
 
         <input
             type="search"
-            class="form-control collection-search ms-auto"
+            class="form-control collection-search ms-sm-auto"
             id="collectionSearch"
             placeholder="Search your collection..."
             autocomplete="off"
@@ -190,11 +190,12 @@
 
 <hr class="border-secondary-subtle mb-4">
 
-<!-- Displays every card in the collection in a four-column responsive grid. -->
+<!-- Displays every card in the collection: two columns on phones, four on
+     wider screens. -->
 <div class="row" id="collectionGrid">
     <% for (const card of cards) { %>
         <div
-            class="col-md-3 mb-4 collection-card"
+            class="col-6 col-md-3 mb-4 collection-card"
             data-card-id="<%= card._id %>"
             data-name="<%= card.name.toLowerCase() %>"
             data-colors="<%= card.colorIdentity.join(',') %>"

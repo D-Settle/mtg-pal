@@ -1,0 +1,108 @@
+<%- layout('layouts/boilerplate') %>
+
+<%
+    const joined = profile.createdAt.toLocaleDateString('en-US', {
+        month: 'long',
+        year: 'numeric'
+    });
+%>
+
+<!-- Profile header: picture, name, join date, deck count, followers. -->
+<div class="d-flex flex-wrap align-items-center gap-4 mb-5">
+
+    <% if (isOwnProfile) { %>
+        <%# Your own picture opens the editor; a pencil shows on hover. %>
+        <button
+            type="button"
+            class="avatar-edit"
+            data-bs-toggle="modal"
+            data-bs-target="#avatarModal"
+            aria-label="<%= profile.avatarUrl ? 'Change' : 'Add' %> profile picture"
+            title="<%= profile.avatarUrl ? 'Change' : 'Add' %> profile picture"
+        >
+            <%- include('avatar', { user: profile, size: 'lg' }) %>
+
+            <span class="avatar-edit-overlay" aria-hidden="true">
+                <svg width="28" height="28" viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325"/>
+                </svg>
+            </span>
+        </button>
+    <% } else { %>
+        <%- include('avatar', { user: profile, size: 'lg' }) %>
+    <% } %>
+
+    <div>
+        <h1 class="mb-1"><%= profile.name %></h1>
+
+        <p class="text-body-secondary mb-1">
+            Joined <%= joined %>
+            · <%= deckCount %> deck<%= deckCount === 1 ? '' : 's' %>
+        </p>
+
+        <p class="profile-follow-counts mb-2">
+            <a href="/users/<%= profile.username %>/followers">
+                <span
+                    id="followerCount"
+                    data-singular="follower"
+                    data-plural="followers"
+                ><%= followerCount %> follower<%= followerCount === 1 ? '' : 's' %></span>
+            </a>
+            ·
+            <a href="/users/<%= profile.username %>/following">
+                <%= followingCount %> following
+            </a>
+        </p>
+
+        <% if (isOwnProfile) { %>
+            <a href="/account" class="btn btn-outline-secondary btn-sm">Account Settings</a>
+        <% } else if (currentUser) { %>
+            <form
+                class="social-toggle"
+                action="/users/<%= profile.username %>/follow<%= isFollowing ? '?_method=DELETE' : '' %>"
+                method="POST"
+                data-url="/users/<%= profile.username %>/follow"
+                data-active="<%= isFollowing %>"
+                data-count-target="#followerCount"
+                data-label-on="Following"
+                data-label-off="Follow"
+            >
+                <button type="submit" class="btn btn-sm follow-button" aria-pressed="<%= isFollowing %>">
+                    <span data-label><%= isFollowing ? 'Following' : 'Follow' %></span>
+                </button>
+            </form>
+        <% } else { %>
+            <a href="/users/<%= profile.username %>/sign-in" class="btn btn-sm btn-primary">Follow</a>
+        <% } %>
+    </div>
+
+</div>
+
+<!-- The most recently updated decks. -->
+<h2 class="h4 mb-3">Recent Decks</h2>
+
+<% if (decks.length === 0) { %>
+    <p class="text-body-secondary">
+        <%= isOwnProfile ? "You haven't built any decks yet." : `${profile.name} hasn't built any decks yet.` %>
+    </p>
+<% } %>
+
+<div class="row g-4">
+    <% for (const { deck, validation, likes } of decks) { %>
+        <%- include('../decks/tile', { deck, validation, likes }) %>
+    <% } %>
+</div>
+
+<% if (isOwnProfile && deckCount > decks.length) { %>
+    <p class="mt-4">
+        <a href="/decks">See all <%= deckCount %> of your decks</a>
+    </p>
+<% } %>
+
+<% if (isOwnProfile) { %>
+    <%- include('avatarModal') %>
+
+    <script src="/javascripts/avatarEditor.js"></script>
+<% } else if (currentUser) { %>
+    <script src="/javascripts/social.js"></script>
+<% } %>

@@ -6,6 +6,7 @@ const {
     deckColorIdentity,
     deckCounts
 } = require("../services/deckRules");
+const { CONDITION_CODES, DEFAULT_CONDITION } = require("../services/conditions");
 
 const Schema = mongoose.Schema;
 
@@ -36,8 +37,22 @@ const DeckCardSchema = new Schema({
         default: "nonfoil"
     },
 
+    // The physical card's condition (services/conditions.js).
+    condition: {
+        type: String,
+        enum: {
+            values: CONDITION_CODES,
+            message: "{VALUE} is not a valid condition."
+        },
+        default: DEFAULT_CONDITION
+    },
+
     imageUrl: { type: String, default: "" },
     backImageUrl: { type: String, default: "" },
+
+    // Shown with the art-only thumbnail on the decks page; Scryfall requires
+    // crediting the artist wherever only the art crop is shown.
+    artist: { type: String, default: "" },
 
     // More than 1 only for cards exempt from singleton (e.g. basic lands).
     quantity: {

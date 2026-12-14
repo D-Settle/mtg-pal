@@ -34,7 +34,8 @@ function fromScryfall(card) {
 
     return {
         scryfallId: card.id,
-        oracleId: card.oracle_id,
+        // Reversible cards keep the oracle ID on their faces.
+        oracleId: card.oracle_id || faces[0]?.oracle_id,
         name: card.name || '',
         manaCost: card.mana_cost || faces[0]?.mana_cost || '',
         typeLine: card.type_line || faces[0]?.type_line || '',

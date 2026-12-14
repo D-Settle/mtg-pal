@@ -6,9 +6,15 @@
         <div class="card shadow">
             <div class="card-body p-4">
 
-                <h1 class="h3 mb-4 text-center">
+                <h1 class="h3 mb-<%= adding ? 2 : 4 %> text-center">
                     Create an Account
                 </h1>
+
+                <% if (adding) { %>
+                    <p class="text-center text-body-secondary mb-4">
+                        You'll stay signed in as <%= currentUser.name %> and can switch between accounts from your picture.
+                    </p>
+                <% } %>
 
                 <form action="/register" method="POST">
 
@@ -97,8 +103,14 @@
 
                 <p class="text-center text-body-secondary mt-4 mb-0">
                     Already have an account?
-                    <a href="/login">Sign in</a>
+                    <a href="/login<%= adding ? '?add=1' : '' %>">Sign in</a>
                 </p>
+
+                <% if (adding) { %>
+                    <p class="text-center mt-2 mb-0">
+                        <a href="/cards" class="link-secondary">Cancel</a>
+                    </p>
+                <% } %>
 
             </div>
         </div>

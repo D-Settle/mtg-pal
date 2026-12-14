@@ -1,0 +1,29 @@
+<!-- One card in the Cards view: its image, overlapped by the next card so only
+     the name bar shows. Hovering shows the full card (with its artist and
+     copyright) in the preview panel; clicking opens the Deck Card modal, which
+     has the quantity and move/remove actions. -->
+<% const problem = problemsByEntry[String(entry._id)]; %>
+<% const label = entry.condition === 'NM' ? entry.name : `${entry.name} (${conditionLabel(entry.condition)})`; %>
+
+<button
+    type="button"
+    class="deck-stack-card <%= problem ? 'has-problem' : '' %>"
+    title="<%= problem ? `${label}: ${problem}` : label %>"
+    data-image="<%= entry.imageUrl %>"
+    data-entry-url="/decks/<%= deck._id %>/cards/<%= entry._id %>"
+    data-scryfall-id="<%= entry.scryfallId %>"
+    data-oracle-id="<%= entry.oracleId %>"
+    data-finish="<%= entry.finish %>"
+    data-condition="<%= entry.condition %>"
+    data-board="<%= board %>"
+    data-quantity="<%= entry.quantity %>"
+    data-multiple="<%= allowsMultiple(entry) %>"
+>
+    <span class="deck-stack-image">
+        <img src="<%= entry.imageUrl %>" alt="<%= entry.name %>" loading="lazy">
+
+        <% if (entry.quantity > 1) { %>
+            <span class="deck-stack-quantity">×<%= entry.quantity %></span>
+        <% } %>
+    </span>
+</button>

@@ -1,0 +1,224 @@
+<%- layout('layouts/boilerplate') %>
+
+<%# Commander life tracker (public/javascripts/lifeTracker.js).
+
+    On this device (/life): setup (how many players, and who: a typed name
+    or an MTG Pal user found by username), then the game, saved in the
+    browser so a refresh doesn't lose it. A signed-in user starts in the
+    first seat and can Share Live.
+
+    Live (/life/:code, when live is set): the game is kept on the server and
+    everyone with the link sees it update in real time. The host can change
+    anything; a player signed in as their seat's user changes their own life;
+    everyone else watches. %>
+<div id="lifeTracker" class="life-tracker">
+    <% if (currentUser) { %>
+        <script type="application/json" id="lifeCurrentUser"><%- JSON.stringify({
+            username: currentUser.username,
+            name: currentUser.name,
+            avatarUrl: currentUser.avatarUrl
+        }).replace(/</g, '\\u003c') %></script>
+    <% } %>
+
+    <% if (live) { %>
+        <script type="application/json" id="lifeLive"><%- JSON.stringify(live).replace(/</g, '\\u003c') %></script>
+    <% } %>
+
+    <% if (!live) { %>
+        <!-- Setup: how many players, and their names (optional). -->
+        <section id="lifeSetup" class="life-setup mx-auto d-none">
+            <h1 class="h3 mb-1">Life Tracker</h1>
+            <p class="text-body-secondary mb-4">
+                Commander: everyone starts at 40 life. A player at 0 is out.
+            </p>
+
+            <div id="lifeRejoin" class="alert alert-info d-flex align-items-center gap-2 d-none">
+                <span class="me-auto">Your live game <strong id="lifeRejoinCode"></strong> may still be open.</span>
+                <a id="lifeRejoinLink" class="btn btn-info btn-sm" href="#">Rejoin</a>
+            </div>
+
+            <form id="lifeSetupForm">
+                <fieldset>
+                    <legend class="form-label fw-semibold fs-6">How many players?</legend>
+
+                    <div class="life-count-picker" role="group">
+                        <% for (let count = 2; count <= 8; count++) { %>
+                            <input
+                                type="radio"
+                                class="btn-check"
+                                name="playerCount"
+                                id="playerCount<%= count %>"
+                                value="<%= count %>"
+                            >
+                            <label class="btn btn-outline-primary" for="playerCount<%= count %>">
+                                <%= count %>
+                            </label>
+                        <% } %>
+                    </div>
+                </fieldset>
+
+                <div class="mt-4">
+                    <p class="form-label fw-semibold mb-1">Players</p>
+                    <p class="form-text mt-0 mb-2">
+                        Type a name, or a username to add someone from MTG Pal.
+                    </p>
+                    <div id="lifeSeats" class="row g-2"></div>
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-lg w-100 mt-4">
+                    Start Game
+                </button>
+            </form>
+        </section>
+    <% } %>
+
+    <!-- The game: one panel per player. -->
+    <section id="lifeGame" class="d-none">
+        <div class="life-toolbar d-flex flex-wrap align-items-center gap-2 mb-3">
+            <% if (live) { %>
+                <h1 class="h5 mb-0 d-flex align-items-center gap-2">
+                    <span class="d-none d-sm-inline">Live Game</span>
+                    <span class="badge text-bg-primary life-code"><%= live.code %></span>
+                </h1>
+
+                <span id="lifeConnection" class="badge text-bg-warning d-none">Reconnecting…</span>
+                <span id="lifeStatus" class="small text-body-secondary me-auto"></span>
+
+                <button
+                    type="button"
+                    class="btn btn-outline-light btn-sm"
+                    data-bs-toggle="modal"
+                    data-bs-target="#lifeShareModal"
+                >
+                    Share
+                </button>
+                <button type="button" id="lifeUndo" class="btn btn-outline-light btn-sm" disabled>Undo</button>
+                <button type="button" id="lifeRematch" class="btn btn-outline-light btn-sm d-none">Rematch</button>
+                <button type="button" id="lifeEnd" class="btn btn-outline-danger btn-sm d-none">End Game</button>
+                <a href="/life" id="lifeLeave" class="btn btn-outline-secondary btn-sm d-none">Leave</a>
+            <% } else { %>
+                <%# Phones: the navbar already says Life Tracker; save the row. %>
+                <h1 class="h5 mb-0 me-auto d-none d-sm-block">Life Tracker</h1>
+
+                <span id="lifeStatus" class="small text-body-secondary me-auto me-sm-0"></span>
+
+                <% if (currentUser) { %>
+                    <button type="button" id="lifeShareLive" class="btn btn-primary btn-sm">
+                        Share Live
+                    </button>
+                <% } else { %>
+                    <a href="/life/sign-in" class="btn btn-outline-primary btn-sm" title="Sign in to share this game live">
+                        Share Live
+                    </a>
+                <% } %>
+
+                <button type="button" id="lifeUndo" class="btn btn-outline-light btn-sm" disabled>Undo</button>
+                <button type="button" id="lifeNewGame" class="btn btn-outline-secondary btn-sm">New Game</button>
+            <% } %>
+        </div>
+
+        <% if (live) { %>
+            <!-- Who can change what, for anyone who can't change everything. -->
+            <div id="lifeLiveNotice" class="alert alert-secondary small py-2 d-none"></div>
+        <% } %>
+
+        <div
+            id="lifeResult"
+            class="life-result alert alert-success d-flex flex-wrap align-items-center gap-2 d-none"
+            role="status"
+        >
+            <strong id="lifeResultText" class="me-auto"></strong>
+            <% if (live) { %>
+                <button type="button" class="btn btn-success btn-sm d-none" id="lifeResultRematch">Rematch</button>
+            <% } else { %>
+                <button type="button" class="btn btn-success btn-sm" id="lifeResultNewGame">New Game</button>
+            <% } %>
+        </div>
+
+        <div id="lifeBoard" class="life-board"></div>
+    </section>
+
+    <% if (live) { %>
+        <!-- Shown when the host ends the game (or it no longer exists). -->
+        <section id="lifeEnded" class="life-setup mx-auto text-center d-none">
+            <h1 class="h3 mb-2">This game has ended</h1>
+            <p class="text-body-secondary mb-4" id="lifeEndedText">The host ended this live game.</p>
+            <a href="/life" class="btn btn-primary">Start a Game</a>
+        </section>
+
+        <!-- Share: the code, a link to copy, and a QR code to scan. -->
+        <div class="modal fade" id="lifeShareModal" tabindex="-1" aria-labelledby="lifeShareTitle" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h2 class="modal-title fs-5" id="lifeShareTitle">Share This Game</h2>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+
+                    <div class="modal-body text-center">
+                        <p class="mb-1 text-body-secondary">Game code</p>
+                        <p class="life-share-code mb-3"><%= live.code %></p>
+
+                        <img
+                            class="life-share-qr mb-3"
+                            src="/life/<%= live.code %>/qr.svg"
+                            alt="QR code for this game"
+                            width="220"
+                            height="220"
+                            loading="lazy"
+                        >
+
+                        <div class="input-group">
+                            <input
+                                class="form-control"
+                                id="lifeShareUrl"
+                                value="<%= live.url %>"
+                                readonly
+                                aria-label="Link to this game"
+                            >
+                            <button class="btn btn-primary" type="button" id="lifeShareCopy">Copy</button>
+                        </div>
+
+                        <p class="form-text mt-3 mb-0">
+                            Anyone with the link can watch. Players signed in as their seat's
+                            MTG Pal account can change their own life, and anyone playing a
+                            typed-name seat can claim it with your approval. The host can change
+                            anyone's life.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    <% } %>
+
+    <!-- One player's panel, copied for each player. -->
+    <template id="lifePlayerTemplate">
+        <div class="life-player">
+            <div class="life-name"></div>
+            <div class="life-claim"></div>
+
+            <div class="life-main">
+                <button type="button" class="life-tap" data-delta="-1">−</button>
+
+                <div class="life-total">
+                    <span class="life-value" aria-live="polite"></span>
+                    <span class="life-change" aria-hidden="true"></span>
+                </div>
+
+                <button type="button" class="life-tap" data-delta="1">+</button>
+            </div>
+
+            <div class="life-steps">
+                <button type="button" class="life-step" data-delta="-5">−5</button>
+                <button type="button" class="life-step" data-delta="5">+5</button>
+            </div>
+
+            <div class="life-out-label">Out</div>
+        </div>
+    </template>
+</div>
+
+<% if (live) { %>
+    <script src="/socket.io/socket.io.js"></script>
+<% } %>
+<script src="/javascripts/lifeTracker.js"></script>

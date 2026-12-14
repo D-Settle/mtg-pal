@@ -1,14 +1,41 @@
 const express = require('express');
 const Deck = require('../models/deck');
+const User = require('../models/user');
+const DeckLike = require('../models/deckLike');
+const Comment = require('../models/comment');
+const { isLoggedIn } = require('../middleware');
 const scryfall = require('../services/scryfall');
 const rules = require('../services/deckRules');
 const importer = require('../services/importer');
+const { CONDITIONS, CONDITION_CODES, DEFAULT_CONDITION, findCondition } = require('../services/conditions');
+const { getPricesForCards } = require('../services/prices');
+const { addMissingArtists } = require('../services/deckArtists');
+const { likeCounts, respondToToggle } = require('../services/social');
 const { catchAsync, httpError, findOwned, parseQuantity } = require('../utils');
+const mongoose = require('mongoose');
 
-// Every route here is mounted at /decks and requires a signed-in user
-// (see app.js). Changes to a deck are plain form posts that redirect back
+// Mounted at /decks. Decks are public to view: anyone with the link can see
+// a deck (read-only) and its prices, so it can be shared and listed on its
+// owner's profile. Everything else needs a signed-in user, and changes check
+// that the deck is theirs. Changes are plain form posts that redirect back
 // to the deck builder, with the result shown as a flash message.
 const router = express.Router();
+
+const PUBLIC_PATH = /^\/[0-9a-f]{24}(\/prices)?$/i;
+
+// Most recent comments shown on a deck.
+const COMMENTS_SHOWN = 100;
+
+// Seconds a user must wait between comments.
+const COMMENT_WAIT_SECONDS = 10;
+
+router.use((req, res, next) => {
+    if (req.method === 'GET' && PUBLIC_PATH.test(req.path)) {
+        return next();
+    }
+
+    isLoggedIn(req, res, next);
+});
 
 const BOARD_LABELS = {
     mainboard: 'the deck',
@@ -22,8 +49,14 @@ const BOARD_LABELS = {
 router.get('/', catchAsync(async (req, res) => {
     const decks = await Deck.find({ owner: req.user._id }).sort({ updatedAt: -1 });
 
+    const [likes] = await Promise.all([likeCounts(decks), addMissingArtists(decks)]);
+
     res.render('decks/index', {
-        decks: decks.map(deck => ({ deck, validation: rules.validateDeck(deck) }))
+        decks: decks.map(deck => ({
+            deck,
+            validation: rules.validateDeck(deck),
+            likes: likes[deck._id] || 0
+        }))
     });
 }));
 
@@ -106,10 +139,87 @@ router.get('/commander-check/:scryfallId', catchAsync(async (req, res) => {
     res.json({ ok: !problem, message: problem });
 }));
 
-// The deck builder.
+// What the deck is worth at each store, for each card's printing, finish,
+// condition, and quantity:
+//   { deck, sideboard, cards }
+// `deck` is the commanders plus the 99; the sideboard is totaled separately.
+// For each store they hold
+//   { total, unpriced (cards with no price), estimated (any played-card
+//     price worked out from Near Mint) }
+// `cards` has each card's own price at each store, keyed by entry id:
+//   { tcgplayer: { price, estimated, url }, cardKingdom: { ... } }
+router.get('/:id/prices', catchAsync(async (req, res) => {
+    const deck = await findViewableDeck(req);
+
+    const entries = [
+        ...deck.commanders.map(entry => ({ entry, part: 'deck' })),
+        ...deck.mainboard.map(entry => ({ entry, part: 'deck' })),
+        ...deck.sideboard.map(entry => ({ entry, part: 'sideboard' }))
+    ];
+
+    const prices = await getPricesForCards(entries.map(({ entry }) => ({
+        id: String(entry._id),
+        scryfallId: entry.scryfallId,
+        finish: entry.finish,
+        condition: entry.condition
+    })));
+
+    const emptyTotals = () => ({
+        tcgplayer: { total: 0, unpriced: 0, estimated: false },
+        cardKingdom: { total: 0, unpriced: 0, estimated: false }
+    });
+
+    const totals = { deck: emptyTotals(), sideboard: emptyTotals() };
+
+    for (const { entry, part } of entries) {
+        for (const [store, storeTotal] of Object.entries(totals[part])) {
+            const price = prices[String(entry._id)]?.[store];
+
+            if (price?.price == null) {
+                storeTotal.unpriced += entry.quantity;
+                continue;
+            }
+
+            storeTotal.total += price.price * entry.quantity;
+            storeTotal.estimated = storeTotal.estimated || price.estimated;
+        }
+    }
+
+    // Whole cents, so floating-point sums don't show as $12.3000000001.
+    for (const part of Object.values(totals)) {
+        for (const storeTotal of Object.values(part)) {
+            storeTotal.total = Math.round(storeTotal.total * 100) / 100;
+        }
+    }
+
+    const cards = Object.fromEntries(
+        Object.entries(prices).map(([id, cardPrices]) => [id, {
+            tcgplayer: pickPrice(cardPrices.tcgplayer),
+            cardKingdom: pickPrice(cardPrices.cardKingdom)
+        }])
+    );
+
+    res.json({ ...totals, cards });
+}));
+
+const pickPrice = ({ price, estimated, url } = {}) => ({ price, estimated, url });
+
+// The deck builder for its owner; a read-only view for everyone else.
 router.get('/:id', catchAsync(async (req, res) => {
-    const deck = await findOwnedDeck(req);
+    const deck = await findViewableDeck(req);
     const validation = rules.validateDeck(deck);
+    const canEdit = Boolean(req.user && deck.owner.equals(req.user._id));
+
+    const [owner, likeCount, liked, comments, commentCount] = await Promise.all([
+        User.findById(deck.owner, 'username displayName'),
+        DeckLike.countDocuments({ deck: deck._id }),
+        req.user ? DeckLike.exists({ deck: deck._id, user: req.user._id }) : null,
+        Comment.find({ deck: deck._id })
+            .sort({ createdAt: -1 })
+            .limit(COMMENTS_SHOWN)
+            .populate('author', 'username displayName avatarUpdatedAt'),
+        Comment.countDocuments({ deck: deck._id })
+    ]);
 
     const problemsByEntry = Object.fromEntries(
         validation.problems
@@ -119,11 +229,21 @@ router.get('/:id', catchAsync(async (req, res) => {
 
     res.render('decks/show', {
         deck,
+        canEdit,
+        owner,
+        likeCount,
+        liked: Boolean(liked),
+        comments,
+        commentCount,
+        commentDraft: req.flash('commentDraft')[0] || '',
+        commentMaxLength: Comment.COMMENT_MAX_LENGTH,
         validation,
         mainboardGroups: rules.groupByCategory(deck.mainboard),
         sideboardGroups: rules.groupByCategory(deck.sideboard),
         problemsByEntry,
         allowsMultiple: entry => rules.copyLimit(entry) > 1,
+        conditions: CONDITIONS,
+        conditionLabel: code => findCondition(code)?.label || '',
         DECK_SIZE: rules.DECK_SIZE,
         SIDEBOARD_SIZE: rules.SIDEBOARD_SIZE
     });
@@ -150,9 +270,114 @@ router.delete('/:id', catchAsync(async (req, res) => {
     const deck = await findOwnedDeck(req);
 
     await deck.deleteOne();
+    await Promise.all([
+        DeckLike.deleteMany({ deck: deck._id }),
+        Comment.deleteMany({ deck: deck._id })
+    ]);
 
     req.flash('success', `Deleted ${deck.name}.`);
     res.redirect('/decks');
+}));
+
+
+// LIKES AND COMMENTS
+// Anyone signed in can like or comment on any deck (the router requires a
+// signed-in user for everything but viewing).
+
+// Visitors' "Sign in to like/comment" links come here: signing in returns
+// them to this address, which sends them back to the deck.
+router.get('/:id/sign-in', (req, res) => {
+    const hash = req.query.then === 'comments' ? '#deckComments' : '';
+    res.redirect(`/decks/${encodeURIComponent(req.params.id)}${hash}`);
+});
+
+// Likes a deck. Owners can't like their own.
+router.post('/:id/like', catchAsync(async (req, res) => {
+    const deck = await findViewableDeck(req);
+
+    if (deck.owner.equals(req.user._id)) {
+        throw httpError(400, "You can't like your own deck.");
+    }
+
+    await DeckLike.updateOne(
+        { deck: deck._id, user: req.user._id },
+        { $setOnInsert: { deck: deck._id, user: req.user._id } },
+        { upsert: true }
+    );
+
+    respondToToggle(req, res, {
+        active: true,
+        count: await DeckLike.countDocuments({ deck: deck._id })
+    }, `/decks/${deck._id}`);
+}));
+
+// Removes the signed-in user's like.
+router.delete('/:id/like', catchAsync(async (req, res) => {
+    const deck = await findViewableDeck(req);
+
+    await DeckLike.deleteOne({ deck: deck._id, user: req.user._id });
+
+    respondToToggle(req, res, {
+        active: false,
+        count: await DeckLike.countDocuments({ deck: deck._id })
+    }, `/decks/${deck._id}`);
+}));
+
+// Adds a comment.
+router.post('/:id/comments', catchAsync(async (req, res) => {
+    const deck = await findViewableDeck(req);
+    const body = String(req.body?.body || '').trim();
+
+    const failWith = message => {
+        req.flash('error', message);
+        req.flash('commentDraft', body);
+        res.redirect(`/decks/${deck._id}#deckComments`);
+    };
+
+    if (!body) {
+        return failWith('Write something to comment.');
+    }
+
+    if (body.length > Comment.COMMENT_MAX_LENGTH) {
+        return failWith(`Comments can be at most ${Comment.COMMENT_MAX_LENGTH} characters.`);
+    }
+
+    const recent = await Comment.exists({
+        author: req.user._id,
+        createdAt: { $gt: new Date(Date.now() - COMMENT_WAIT_SECONDS * 1000) }
+    });
+
+    if (recent) {
+        return failWith('Please wait a few seconds before commenting again.');
+    }
+
+    const comment = await Comment.create({ deck: deck._id, author: req.user._id, body });
+
+    res.redirect(`/decks/${deck._id}#comment-${comment._id}`);
+}));
+
+// Deletes a comment. Its author or the deck's owner can.
+router.delete('/:id/comments/:commentId', catchAsync(async (req, res) => {
+    const deck = await findViewableDeck(req);
+
+    if (!mongoose.isValidObjectId(req.params.commentId)) {
+        throw httpError(400, 'Invalid comment ID.');
+    }
+
+    const comment = await Comment.findOne({ _id: req.params.commentId, deck: deck._id });
+
+    if (!comment) {
+        throw httpError(404, 'Comment not found.');
+    }
+
+    if (!comment.author.equals(req.user._id) && !deck.owner.equals(req.user._id)) {
+        throw httpError(403, "You can't delete that comment.");
+    }
+
+    await comment.deleteOne();
+
+    req.flash('success', 'Comment deleted.');
+    res.redirect(`/decks/${deck._id}#deckComments`);
 }));
 
 
@@ -203,7 +428,7 @@ router.delete('/:id/commanders/:entryId', catchAsync(async (req, res) => {
     res.redirect(`/decks/${deck._id}`);
 }));
 
-// Changes which printing (and finish) of a commander the deck uses.
+// Changes which printing, finish, or condition of a commander the deck uses.
 router.patch('/:id/commanders/:entryId', catchAsync(async (req, res) => {
     const deck = await findOwnedDeck(req);
     const { entry } = findEntry(deck, req.params.entryId, ['commanders']);
@@ -241,7 +466,8 @@ router.post('/:id/cards', catchAsync(async (req, res) => {
 // Changes a card in the deck or sideboard. `action` is one of:
 //   increment / decrement  add or remove one copy
 //   move                   move it between the deck and the sideboard
-//   printing               switch to another printing/finish (scryfallId, finish)
+//   printing               switch to another printing, finish, or condition
+//                          (scryfallId, finish, condition)
 router.patch('/:id/cards/:entryId', catchAsync(async (req, res) => {
     const deck = await findOwnedDeck(req);
     const { entry, board } = findEntry(deck, req.params.entryId);
@@ -346,7 +572,11 @@ async function importList(deck, text) {
         .filter(entry => entry.printing)
         .map(entry => ({
             entry,
-            card: { ...scryfall.toCardData(entry.printing), finish: entry.finish }
+            card: {
+                ...scryfall.toCardData(entry.printing),
+                finish: entry.finish,
+                condition: entry.condition || DEFAULT_CONDITION
+            }
         }));
 
     if (found.length === 0) {
@@ -466,6 +696,21 @@ function findOwnedDeck(req) {
     return findOwned(Deck, req.params.id, req.user._id, 'deck');
 }
 
+// The deck from the :id route parameter, whoever owns it (for viewing).
+async function findViewableDeck(req) {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        throw httpError(400, 'Invalid deck ID.');
+    }
+
+    const deck = await Deck.findById(req.params.id);
+
+    if (!deck) {
+        throw httpError(404, 'Deck not found.');
+    }
+
+    return deck;
+}
+
 // A card in one of the deck's lists, and which list it is in.
 function findEntry(deck, entryId, boards = ['mainboard', 'sideboard']) {
     for (const board of boards) {
@@ -497,7 +742,8 @@ function parseBoard(value) {
 
 // Loads the Scryfall printing named by the submitted scryfallId, as deck card
 // data. Uses the submitted finish if given (it must exist for that printing),
-// otherwise nonfoil when available.
+// otherwise nonfoil when available, and the submitted condition (Near Mint
+// when not given).
 async function getSubmittedCard(req) {
     const scryfallId = (req.body?.scryfallId || '').trim();
 
@@ -513,10 +759,17 @@ async function getSubmittedCard(req) {
         throw httpError(400, 'That finish is not available for this printing.');
     }
 
-    return { ...scryfall.toCardData(printing), finish };
+    const condition = (req.body?.condition || DEFAULT_CONDITION).trim().toUpperCase();
+
+    if (!CONDITION_CODES.includes(condition)) {
+        throw httpError(400, 'Invalid condition.');
+    }
+
+    return { ...scryfall.toCardData(printing), finish, condition };
 }
 
-// Switches a deck card to the submitted printing and finish of the same card.
+// Switches a deck card to the submitted printing, finish, and condition of the
+// same card.
 async function changePrinting(req, entry) {
     const card = await getSubmittedCard(req);
 
@@ -527,11 +780,14 @@ async function changePrinting(req, entry) {
     entry.set({ ...card, quantity: entry.quantity });
 }
 
-// "Commander Legends (CMR) #530, foil"
+// "Commander Legends (CMR) #530, foil, Lightly Played"
 function formatPrinting(entry) {
     const finish = entry.finish === 'nonfoil' ? '' : `, ${entry.finish}`;
+    const condition = entry.condition && entry.condition !== DEFAULT_CONDITION
+        ? `, ${findCondition(entry.condition).label}`
+        : '';
 
-    return `${entry.setName} (${entry.setCode.toUpperCase()}) #${entry.collectorNumber}${finish}`;
+    return `${entry.setName} (${entry.setCode.toUpperCase()}) #${entry.collectorNumber}${finish}${condition}`;
 }
 
 function redirectWithError(req, res, deck, message) {

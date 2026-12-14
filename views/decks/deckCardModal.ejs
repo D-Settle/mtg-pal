@@ -1,5 +1,5 @@
 <!-- Deck Card Modal: shows a card in the deck (like the collection's Card
-     Details) and lets the user switch it to another printing or finish.
+     Details) and lets the user switch its printing, finish, or condition.
      Behavior in public/javascripts/deckBuilder.js. -->
 <div
     class="modal fade"
@@ -10,6 +10,11 @@
 >
     <div class="modal-dialog modal-xl">
         <div class="modal-content">
+
+            <!-- Quantity, move, and remove actions for deck and sideboard
+                 cards. The buttons in the footer submit this form (their form
+                 attribute), since forms can't be nested. -->
+            <form id="deckCardActionForm" method="POST"></form>
 
             <form id="deckCardForm" method="POST">
 
@@ -32,8 +37,8 @@
                 <div class="modal-body">
 
                     <!-- Printing and finish used by this deck. -->
-                    <div class="row mb-3">
-                        <div class="col">
+                    <div class="row g-2 mb-3">
+                        <div class="col-12 col-sm-6">
                             <label class="form-label" for="deckCardPrinting">
                                 Printing
                             </label>
@@ -45,7 +50,7 @@
                             ></select>
                         </div>
 
-                        <div class="col-auto">
+                        <div class="col-6 col-sm-3">
                             <label class="form-label" for="deckCardFinish">
                                 Finish
                             </label>
@@ -55,6 +60,24 @@
                                 id="deckCardFinish"
                                 name="finish"
                             ></select>
+                        </div>
+
+                        <div class="col-6 col-sm-3">
+                            <label class="form-label" for="deckCardCondition">
+                                Condition
+                            </label>
+
+                            <select
+                                class="form-select"
+                                id="deckCardCondition"
+                                name="condition"
+                            >
+                                <% for (const condition of conditions) { %>
+                                    <option value="<%= condition.code %>">
+                                        <%= condition.label %>
+                                    </option>
+                                <% } %>
+                            </select>
                         </div>
                     </div>
 
@@ -122,6 +145,49 @@
                 </div>
 
                 <div class="modal-footer">
+                    <!-- Hidden for commanders, which have their own Remove button. -->
+                    <div class="d-flex flex-wrap align-items-center gap-2 me-auto" id="deckCardActions">
+                        <span class="text-body-secondary" id="deckCardQuantity"></span>
+
+                        <button
+                            class="btn btn-outline-secondary"
+                            form="deckCardActionForm"
+                            name="action"
+                            value="decrement"
+                            title="Remove one copy"
+                            data-needs-multiple
+                        >
+                            −1
+                        </button>
+
+                        <button
+                            class="btn btn-outline-secondary"
+                            form="deckCardActionForm"
+                            name="action"
+                            value="increment"
+                            title="Add one copy"
+                            data-needs-multiple
+                        >
+                            +1
+                        </button>
+
+                        <button
+                            class="btn btn-outline-secondary"
+                            form="deckCardActionForm"
+                            name="action"
+                            value="move"
+                            id="deckCardMoveButton"
+                        ></button>
+
+                        <button
+                            class="btn btn-outline-danger"
+                            form="deckCardActionForm"
+                            id="deckCardRemoveButton"
+                        >
+                            Remove
+                        </button>
+                    </div>
+
                     <button
                         type="button"
                         class="btn btn-secondary"
@@ -136,7 +202,7 @@
                         id="deckCardSaveButton"
                         disabled
                     >
-                        Save Printing
+                        Save Changes
                     </button>
                 </div>
 

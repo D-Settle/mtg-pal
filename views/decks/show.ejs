@@ -7,17 +7,69 @@
     const cardProblemCount = validation.problems.length - deckProblems.length;
 %>
 
-<!-- Deck name, color identity, status, and deck actions. -->
+<!-- Deck name, owner, color identity, status, and (for the owner) deck
+     actions. Everyone else sees the deck read-only. -->
 <div class="d-flex flex-wrap align-items-center gap-3 mb-4">
 
-    <a href="/decks" class="btn btn-outline-secondary btn-sm">← Decks</a>
+    <% if (canEdit) { %>
+        <a href="/decks" class="btn btn-outline-secondary btn-sm">← Decks</a>
+    <% } %>
 
-    <h1 class="mb-0"><%= deck.name %></h1>
+    <div>
+        <h1 class="mb-0"><%= deck.name %></h1>
+
+        <% if (owner) { %>
+            <a
+                href="/users/<%= owner.username %>"
+                class="small text-body-secondary text-decoration-none deck-owner"
+            >
+                by <%= owner.name %>
+            </a>
+        <% } %>
+    </div>
 
     <%- include('colorIdentity', { identity: validation.identity, hasCommander }) %>
 
     <%- include('status', { validation }) %>
 
+    <%# Likes: a Like button for other signed-in users, a sign-in link for
+        visitors, and just the count for the deck's owner. %>
+    <% if (canEdit) { %>
+        <span class="deck-like-count" title="Likes">
+            <%- include('../partials/heart', { filled: true }) %>
+            <span id="likeCount"><%= likeCount %></span>
+        </span>
+    <% } else if (currentUser) { %>
+        <form
+            class="social-toggle"
+            action="/decks/<%= deck._id %>/like<%= liked ? '?_method=DELETE' : '' %>"
+            method="POST"
+            data-url="/decks/<%= deck._id %>/like"
+            data-active="<%= liked %>"
+            data-count-target="#likeCount"
+            data-label-on="Liked"
+            data-label-off="Like"
+        >
+            <button type="submit" class="btn btn-sm deck-like-button" aria-pressed="<%= liked %>">
+                <span class="heart-off"><%- include('../partials/heart', { filled: false }) %></span>
+                <span class="heart-on"><%- include('../partials/heart', { filled: true }) %></span>
+                <span data-label><%= liked ? 'Liked' : 'Like' %></span>
+                <span class="deck-like-number" id="likeCount"><%= likeCount %></span>
+            </button>
+        </form>
+    <% } else { %>
+        <a
+            href="/decks/<%= deck._id %>/sign-in"
+            class="btn btn-sm deck-like-button"
+            title="Sign in to like this deck"
+        >
+            <%- include('../partials/heart', { filled: false }) %>
+            Like
+            <span class="deck-like-number"><%= likeCount %></span>
+        </a>
+    <% } %>
+
+    <% if (canEdit) { %>
     <div class="d-flex gap-2 ms-auto">
         <button
             class="btn btn-outline-light btn-sm"
@@ -64,13 +116,36 @@
             <button class="btn btn-primary">Save</button>
         </div>
     </form>
+    <% } %>
 
 </div>
+
+<!-- What the deck is worth (commanders + the 99) at each store, filled in by
+     deckView.js from /decks/:id/prices. -->
+<% if (deck.commanders.length || deck.mainboard.length || deck.sideboard.length) { %>
+    <div class="collection-value deck-value mb-4" id="deckValue" data-prices-url="/decks/<%= deck._id %>/prices">
+        <span class="text-body-secondary small me-1">Deck value</span>
+
+        <% for (const store of [
+            { key: 'tcgplayer', label: 'TCGplayer', logo: '/images/vendors/tcgplayer.png' },
+            { key: 'cardKingdom', label: 'Card Kingdom', logo: '/images/vendors/cardkingdom.png' }
+        ]) { %>
+            <span class="collection-value-store" data-store="<%= store.key %>" title="Deck total at <%= store.label %>">
+                <img src="<%= store.logo %>" alt="" class="vendor-logo-sm">
+                <span class="small d-none d-sm-inline"><%= store.label %></span>
+                <span class="deck-value-total fw-semibold">...</span>
+            </span>
+        <% } %>
+
+        <small class="text-body-secondary" id="deckValueNote"></small>
+    </div>
+<% } %>
 
 <div class="row g-4">
 
     <div class="col-lg-8">
 
+        <% if (canEdit) { %>
         <!-- Card search: pick a card, then add it to the deck, sideboard,
              or command zone. -->
         <div class="card mb-4">
@@ -97,18 +172,69 @@
                     ></div>
                 </div>
 
+                <!-- The picked card: choose its printing, finish, and
+                     condition, then add it. The add forms below copy these
+                     choices into their hidden inputs (deckBuilder.js). -->
                 <div id="deckSelectedCard" class="d-none mt-3">
-                    <div class="d-flex gap-3">
+                    <div class="d-flex flex-column flex-sm-row gap-3">
 
-                        <img
-                            id="deckSelectedImage"
-                            class="deck-selected-image rounded"
-                            alt=""
-                        >
+                        <div class="deck-selected-image-column">
+                            <div class="image-wrapper">
+                                <img
+                                    id="deckSelectedImage"
+                                    class="img-fluid rounded"
+                                    alt=""
+                                >
 
-                        <div class="flex-grow-1">
-                            <div class="fw-semibold" id="deckSelectedName"></div>
+                                <button
+                                    type="button"
+                                    id="deckSelectedFlipButton"
+                                    class="btn btn-dark card-flip-button d-none"
+                                    aria-label="Flip card"
+                                    title="View back face"
+                                >
+                                    ↻
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="flex-grow-1 min-w-0">
+                            <div class="d-flex align-items-center justify-content-between gap-2">
+                                <div class="fw-semibold" id="deckSelectedName"></div>
+                                <div class="mana-cost" id="deckSelectedManaCost"></div>
+                            </div>
                             <div class="small text-body-secondary mb-3" id="deckSelectedType"></div>
+
+                            <div class="row g-2 mb-3">
+                                <div class="col-12">
+                                    <label class="form-label small mb-1" for="deckSelectedPrinting">
+                                        Printing
+                                    </label>
+                                    <select class="form-select form-select-sm" id="deckSelectedPrinting"></select>
+                                </div>
+
+                                <div class="col-6">
+                                    <label class="form-label small mb-1" for="deckSelectedFinish">
+                                        Finish
+                                    </label>
+                                    <select class="form-select form-select-sm" id="deckSelectedFinish"></select>
+                                </div>
+
+                                <div class="col-6">
+                                    <label class="form-label small mb-1" for="deckSelectedCondition">
+                                        Condition
+                                    </label>
+                                    <select class="form-select form-select-sm" id="deckSelectedCondition">
+                                        <% for (const condition of conditions) { %>
+                                            <option value="<%= condition.code %>">
+                                                <%= condition.label %>
+                                            </option>
+                                        <% } %>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="card-prices mb-3" id="deckSelectedPrices"></div>
 
                             <div class="d-flex flex-wrap gap-2">
 
@@ -117,7 +243,7 @@
                                     method="POST"
                                     class="d-flex gap-2"
                                 >
-                                    <input type="hidden" name="scryfallId" class="selected-scryfall-id">
+                                    <%- include('selectedCardInputs') %>
 
                                     <input
                                         class="form-control form-control-sm text-center"
@@ -151,7 +277,7 @@
                                     action="/decks/<%= deck._id %>/commanders"
                                     method="POST"
                                 >
-                                    <input type="hidden" name="scryfallId" class="selected-scryfall-id">
+                                    <%- include('selectedCardInputs') %>
 
                                     <button class="btn btn-warning btn-sm text-nowrap">
                                         <%= hasCommander ? 'Add as Second Commander' : 'Set as Commander' %>
@@ -166,6 +292,8 @@
 
             </div>
         </div>
+
+        <% } %>
 
         <!-- Problems that aren't about one specific card. -->
         <% if (deckProblems.length > 0 || cardProblemCount > 0) { %>
@@ -190,8 +318,12 @@
 
         <% if (!hasCommander) { %>
             <p class="text-body-secondary">
-                Search above for a legendary creature (or a card that can be your
-                commander). Its color identity decides which cards the deck can use.
+                <% if (canEdit) { %>
+                    Search above for a legendary creature (or a card that can be your
+                    commander). Its color identity decides which cards the deck can use.
+                <% } else { %>
+                    No commander yet.
+                <% } %>
             </p>
         <% } %>
 
@@ -203,11 +335,12 @@
                         <button
                             type="button"
                             class="border-0 bg-transparent p-0 w-100"
-                            title="View or change printing"
+                            title="<%= canEdit ? 'View or change printing' : commander.name %>"
                             data-entry-url="/decks/<%= deck._id %>/commanders/<%= commander._id %>"
                             data-scryfall-id="<%= commander.scryfallId %>"
                             data-oracle-id="<%= commander.oracleId %>"
                             data-finish="<%= commander.finish %>"
+                            data-condition="<%= commander.condition %>"
                         >
                             <img
                                 src="<%= commander.imageUrl %>"
@@ -216,69 +349,78 @@
                             >
                         </button>
 
-                        <form
-                            action="/decks/<%= deck._id %>/commanders/<%= commander._id %>?_method=DELETE"
-                            method="POST"
-                            class="mt-2 text-center"
-                        >
-                            <button class="btn btn-outline-danger btn-sm">Remove</button>
-                        </form>
+                        <% if (canEdit) { %>
+                            <form
+                                action="/decks/<%= deck._id %>/commanders/<%= commander._id %>?_method=DELETE"
+                                method="POST"
+                                class="mt-2 text-center"
+                            >
+                                <button class="btn btn-outline-danger btn-sm">Remove</button>
+                            </form>
+                        <% } %>
                     </div>
                 </div>
             <% } %>
         </div>
 
-        <!-- The rest of the deck, grouped by card type. -->
-        <h2 class="h4">
-            Deck
-            <small class="text-body-secondary fs-6">
-                <%= validation.counts.mainboard %> / <%= mainboardSize %>
-                (<%= validation.counts.total %> / <%= DECK_SIZE %> with commander<%= deck.commanders.length > 1 ? 's' : '' %>)
-            </small>
-        </h2>
+        <!-- The deck and sideboard. The class picks the view (List or Cards);
+             the script right below applies the user's saved choice before the
+             page paints, and deckView.js handles the toggle. -->
+        <div id="deckBoards" class="deck-view-cards" data-can-edit="<%= canEdit %>">
+            <script>
+                if (localStorage.getItem('deckView') === 'list') {
+                    document.getElementById('deckBoards').className = 'deck-view-list';
+                }
+            </script>
 
-        <div class="progress mb-3" role="progressbar" aria-label="Deck size">
-            <div
-                class="progress-bar <%= validation.isComplete ? 'bg-success' : '' %>"
-                style="width: <%= Math.min(100, validation.counts.total) %>%;"
-            ></div>
+            <!-- The rest of the deck, grouped by card type. -->
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <h2 class="h4 mb-0">
+                    Deck
+                    <small class="text-body-secondary fs-6">
+                        <%= validation.counts.mainboard %> / <%= mainboardSize %>
+                        (<%= validation.counts.total %> / <%= DECK_SIZE %> with commander<%= deck.commanders.length > 1 ? 's' : '' %>)
+                    </small>
+                </h2>
+
+                <div class="btn-group btn-group-sm ms-auto" role="group" aria-label="Deck view">
+                    <button type="button" class="btn btn-outline-light deck-view-button" data-deck-view="list">
+                        List
+                    </button>
+                    <button type="button" class="btn btn-outline-light deck-view-button" data-deck-view="cards">
+                        Cards
+                    </button>
+                </div>
+            </div>
+
+            <div class="progress mb-3" role="progressbar" aria-label="Deck size">
+                <div
+                    class="progress-bar <%= validation.isComplete ? 'bg-success' : '' %>"
+                    style="width: <%= Math.min(100, validation.counts.total) %>%;"
+                ></div>
+            </div>
+
+            <% if (mainboardGroups.length === 0) { %>
+                <p class="text-body-secondary">No cards yet.</p>
+            <% } %>
+
+            <%- include('board', { groups: mainboardGroups, board: 'mainboard' }) %>
+
+            <!-- Sideboard. -->
+            <h2 class="h4 mt-4">
+                Sideboard
+                <small class="text-body-secondary fs-6">
+                    <%= validation.counts.sideboard %> / <%= SIDEBOARD_SIZE %>
+                </small>
+            </h2>
+
+            <% if (sideboardGroups.length === 0) { %>
+                <p class="text-body-secondary">No sideboard cards.</p>
+            <% } %>
+
+            <%- include('board', { groups: sideboardGroups, board: 'sideboard' }) %>
+
         </div>
-
-        <% if (mainboardGroups.length === 0) { %>
-            <p class="text-body-secondary">No cards yet.</p>
-        <% } %>
-
-        <% for (const group of mainboardGroups) { %>
-            <h3 class="h6 mt-3"><%= group.category %> (<%= group.count %>)</h3>
-
-            <ul class="list-group mb-2">
-                <% for (const entry of group.cards) { %>
-                    <%- include('cardRow', { entry, board: 'mainboard' }) %>
-                <% } %>
-            </ul>
-        <% } %>
-
-        <!-- Sideboard. -->
-        <h2 class="h4 mt-4">
-            Sideboard
-            <small class="text-body-secondary fs-6">
-                <%= validation.counts.sideboard %> / <%= SIDEBOARD_SIZE %>
-            </small>
-        </h2>
-
-        <% if (sideboardGroups.length === 0) { %>
-            <p class="text-body-secondary">No sideboard cards.</p>
-        <% } %>
-
-        <% for (const group of sideboardGroups) { %>
-            <h3 class="h6 mt-3"><%= group.category %> (<%= group.count %>)</h3>
-
-            <ul class="list-group mb-2">
-                <% for (const entry of group.cards) { %>
-                    <%- include('cardRow', { entry, board: 'sideboard' }) %>
-                <% } %>
-            </ul>
-        <% } %>
 
     </div>
 
@@ -296,10 +438,117 @@
 
 </div>
 
-<%- include('deckCardModal') %>
-<%- include('importModal') %>
+<!-- Comments, newest first. The author or the deck's owner can delete one. -->
+<section class="deck-comments mt-5" id="deckComments">
+    <h2 class="h4 mb-3">
+        Comments
+        <span class="text-body-secondary fw-normal">(<%= commentCount %>)</span>
+    </h2>
+
+    <% if (currentUser) { %>
+        <form action="/decks/<%= deck._id %>/comments" method="POST" class="deck-comment-form mb-4">
+            <div class="d-flex gap-3">
+                <%- include('../users/avatar', { user: currentUser, size: 'md' }) %>
+
+                <div class="flex-grow-1">
+                    <label class="visually-hidden" for="commentBody">Add a comment</label>
+                    <textarea
+                        class="form-control mb-2"
+                        id="commentBody"
+                        name="body"
+                        rows="3"
+                        maxlength="<%= commentMaxLength %>"
+                        placeholder="Add a comment..."
+                        required
+                    ><%= commentDraft %></textarea>
+
+                    <button type="submit" class="btn btn-primary btn-sm">Post Comment</button>
+                </div>
+            </div>
+        </form>
+    <% } else { %>
+        <p class="mb-4">
+            <a href="/decks/<%= deck._id %>/sign-in?then=comments">Sign in</a> to comment.
+        </p>
+    <% } %>
+
+    <% if (!comments.length) { %>
+        <p class="text-body-secondary">No comments yet.</p>
+    <% } %>
+
+    <% for (const comment of comments) { %>
+        <% const author = comment.author; %>
+        <article class="deck-comment d-flex gap-3 mb-4" id="comment-<%= comment._id %>">
+            <% if (author) { %>
+                <a href="/users/<%= author.username %>" class="flex-shrink-0">
+                    <%- include('../users/avatar', { user: author, size: 'md' }) %>
+                </a>
+            <% } else { %>
+                <span class="avatar avatar-md flex-shrink-0" aria-hidden="true"></span>
+            <% } %>
+
+            <div class="flex-grow-1 min-w-0">
+                <div class="d-flex flex-wrap align-items-baseline gap-2">
+                    <% if (author) { %>
+                        <a href="/users/<%= author.username %>" class="fw-semibold text-decoration-none">
+                            <%= author.name %>
+                        </a>
+                    <% } else { %>
+                        <span class="fw-semibold text-body-secondary">Deleted user</span>
+                    <% } %>
+
+                    <% if (author && author._id.equals(deck.owner)) { %>
+                        <span class="badge text-bg-secondary">Deck owner</span>
+                    <% } %>
+
+                    <time
+                        class="small text-body-secondary"
+                        datetime="<%= comment.createdAt.toISOString() %>"
+                        title="<%= comment.createdAt.toLocaleString('en-US') %>"
+                    ><%= timeAgo(comment.createdAt) %></time>
+
+                    <% const canDelete = currentUser && (
+                        (author && author._id.equals(currentUser._id)) || deck.owner.equals(currentUser._id)
+                    ); %>
+                    <% if (canDelete) { %>
+                        <form
+                            action="/decks/<%= deck._id %>/comments/<%= comment._id %>?_method=DELETE"
+                            method="POST"
+                            class="ms-auto"
+                            data-confirm="Delete this comment?"
+                        >
+                            <button class="btn btn-link btn-sm link-danger p-0 text-decoration-none">Delete</button>
+                        </form>
+                    <% } %>
+                </div>
+
+                <p class="deck-comment-body mb-0"><%= comment.body %></p>
+            </div>
+        </article>
+    <% } %>
+
+    <% if (commentCount > comments.length) { %>
+        <p class="small text-body-secondary">
+            Showing the newest <%= comments.length %> of <%= commentCount %> comments.
+        </p>
+    <% } %>
+</section>
+
+<!-- Floating hover preview for windows too narrow for the panel above. -->
+<img id="deckHoverPreview" class="deck-hover-preview d-none" alt="">
+
+<% if (canEdit) { %>
+    <%- include('deckCardModal') %>
+    <%- include('importModal') %>
+<% } else { %>
+    <%- include('cardImageModal') %>
+<% } %>
 
 <script src="/javascripts/shared.js"></script>
 <script src="/javascripts/cardDisplay.js"></script>
-<script src="/javascripts/deckBuilder.js"></script>
-<script src="/javascripts/importList.js"></script>
+<script src="/javascripts/deckView.js"></script>
+<script src="/javascripts/social.js"></script>
+<% if (canEdit) { %>
+    <script src="/javascripts/deckBuilder.js"></script>
+    <script src="/javascripts/importList.js"></script>
+<% } %>

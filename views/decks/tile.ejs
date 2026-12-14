@@ -1,0 +1,61 @@
+<!-- One deck in a grid (Your Decks, and profiles): commander art, name,
+     commander(s), artist credit, colors, status, and likes. Links to the deck. -->
+<%
+    const commander = deck.commanders[0];
+
+    // Scryfall's "art crop" (just the artwork, no frame or text) lives at the
+    // same address as the saved card image with /art_crop/ in place of the size.
+    const artCrop = imageUrl =>
+        (imageUrl || '').replace(/\/(small|normal|large)\//, '/art_crop/');
+
+    const artists = [...new Set(deck.commanders.map(card => card.artist).filter(Boolean))];
+%>
+
+<div class="col-6 col-md-4 col-lg-3">
+    <a
+        href="/decks/<%= deck._id %>"
+        class="card h-100 text-decoration-none deck-tile"
+    >
+        <!-- Commander artwork; partners share the thumbnail. -->
+        <div class="deck-tile-art card-img-top">
+            <% for (const card of deck.commanders) { %>
+                <img
+                    src="<%= artCrop(card.imageUrl) %>"
+                    alt="<%= card.name %>"
+                    loading="lazy"
+                >
+            <% } %>
+        </div>
+
+        <div class="card-body">
+            <h2 class="h5 card-title mb-1">
+                <%= deck.name %>
+            </h2>
+
+            <p class="small text-body-secondary mb-2">
+                <%= deck.commanders.map(card => card.name).join(' & ') || 'No commander yet' %>
+            </p>
+
+            <!-- Artist credit for the art thumbnail (Scryfall's art crop
+                 rules; the copyright notice is in the footer). -->
+            <% if (artists.length) { %>
+                <p class="deck-tile-artist small text-body-secondary mb-2">
+                    Art by <%= artists.join(' & ') %>
+                </p>
+            <% } %>
+
+            <div class="d-flex align-items-center gap-2">
+                <%- include('colorIdentity', { identity: validation.identity, hasCommander: Boolean(commander) }) %>
+
+                <%- include('status', { validation }) %>
+
+                <% if (likes) { %>
+                    <span class="deck-tile-likes small ms-auto" title="<%= likes %> like<%= likes === 1 ? '' : 's' %>">
+                        <%- include('../partials/heart', { filled: true }) %>
+                        <%= likes %>
+                    </span>
+                <% } %>
+            </div>
+        </div>
+    </a>
+</div>

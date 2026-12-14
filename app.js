@@ -2,6 +2,7 @@ require('dotenv').config();
 
 const express = require('express');
 const path = require('path');
+const http = require('http');
 const mongoose = require('mongoose');
 const ejsMate = require('ejs-mate');
 const methodOverride = require('method-override');
@@ -10,12 +11,16 @@ const { MongoStore } = require('connect-mongo');
 const flash = require('connect-flash');
 const passport = require('passport');
 const User = require('./models/user');
+const { otherAccounts } = require('./services/accounts');
 const Card = require('./models/card');
 const userRoutes = require('./routes/users');
 const cardRoutes = require('./routes/cards');
 const deckRoutes = require('./routes/decks');
+const profileRoutes = require('./routes/profiles');
+const lifeRoutes = require('./routes/life');
+const { attachLiveGames } = require('./services/liveSocket');
 const { isLoggedIn } = require('./middleware');
-const { httpError } = require('./utils');
+const { httpError, timeAgo } = require('./utils');
 const { loadCardKingdomPrices } = require('./services/prices');
 const { DEFAULT_CONDITION } = require('./services/conditions');
 
@@ -74,7 +79,8 @@ app.set('trust proxy', 1);
 // SESSIONS AND AUTHENTICATION
 
 // Login sessions are stored in MongoDB so they survive server restarts.
-app.use(session({
+// Live life tracker games (services/liveSocket.js) read the same sessions.
+const sessionMiddleware = session({
     name: 'mtgpal.sid',
     secret: process.env.SESSION_SECRET,
     resave: false,
@@ -91,7 +97,9 @@ app.use(session({
         secure: 'auto',
         maxAge: 7 * 24 * 60 * 60 * 1000
     }
-}));
+});
+
+app.use(sessionMiddleware);
 
 app.use(flash());
 
@@ -102,14 +110,25 @@ passport.use(User.createStrategy());
 passport.serializeUser(User.serializeUser());
 passport.deserializeUser(User.deserializeUser());
 
+// "5 minutes ago" for comment times in views.
+app.locals.timeAgo = timeAgo;
+
 // Makes the current path, signed-in user, and flash messages
 // available to all EJS views.
-app.use((req, res, next) => {
+app.use(async (req, res, next) => {
     res.locals.currentPath = req.path;
     res.locals.currentUser = req.user;
     res.locals.success = req.flash('success');
     res.locals.error = req.flash('error');
     res.locals.importProblems = req.flash('importProblems');
+
+    // Other accounts signed in on this device, for the navbar's account menu.
+    try {
+        res.locals.otherAccounts = await otherAccounts(req);
+    } catch (error) {
+        return next(error);
+    }
+
     next();
 });
 
@@ -122,7 +141,11 @@ app.get('/', (req, res) => {
 
 app.use('/', userRoutes);
 app.use('/cards', isLoggedIn, cardRoutes);
-app.use('/decks', isLoggedIn, deckRoutes);
+// Decks are public to view (read-only); deckRoutes requires sign-in for
+// everything else.
+app.use('/decks', deckRoutes);
+app.use('/users', profileRoutes);
+app.use('/life', lifeRoutes);
 
 // Anything not matched above is a 404.
 app.use((req, res, next) => {
@@ -159,7 +182,11 @@ app.use((err, req, res, next) => {
 
 const port = process.env.PORT || 3000;
 
-app.listen(port, () => {
+// One HTTP server for the site and the live life tracker connections.
+const server = http.createServer(app);
+attachLiveGames(server, { sessionMiddleware, passport });
+
+server.listen(port, () => {
     console.log(`Serving on port ${port}`);
 
     // Downloads the Card Kingdom price list in the background so the

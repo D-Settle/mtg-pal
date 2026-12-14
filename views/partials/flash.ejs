@@ -1,18 +1,26 @@
-<!-- One-time success and error messages (e.g. after signing in). -->
-<% for (const message of (success || [])) { %>
-    <div class="alert alert-success alert-dismissible fade show" role="alert">
-        <%= message %>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+<!-- One-time success and error messages (e.g. after adding a card). They
+     float in the corner and close themselves after a few seconds
+     (public/javascripts/flash.js); each page load shows only its own. -->
+<% const messages = [
+    ...(success || []).map(text => ({ text, style: 'success' })),
+    ...(error || []).map(text => ({ text, style: 'danger' }))
+]; %>
+<% if (messages.length) { %>
+    <div class="flash-messages">
+        <% for (const message of messages) { %>
+            <div
+                class="alert alert-<%= message.style %> alert-dismissible fade show shadow"
+                role="<%= message.style === 'danger' ? 'alert' : 'status' %>"
+                data-autohide
+            >
+                <%= message.text %>
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+        <% } %>
     </div>
 <% } %>
 
-<% for (const message of (error || [])) { %>
-    <div class="alert alert-danger alert-dismissible fade show" role="alert">
-        <%= message %>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<% } %>
-
+<!-- Import problems can be a long list, so they stay until closed. -->
 <% const problems = typeof importProblems === 'undefined' ? [] : importProblems; %>
 <% if (problems.length) { %>
     <div class="alert alert-warning alert-dismissible fade show" role="alert">

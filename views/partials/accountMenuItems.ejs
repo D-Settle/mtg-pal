@@ -1,0 +1,52 @@
+<%#
+    The account menu's choices, shared by the picture dropdown on large
+    screens (inDropdown: true, as <li> items) and the collapsed navbar menu
+    on small screens (as nav links). Small screens already show Profile at
+    the top of the menu, so Profile Settings is only in the dropdown.
+%>
+<%
+    const open = inDropdown ? '<li>' : '';
+    const close = inDropdown ? '</li>' : '';
+    const divider = inDropdown ? '<li><hr class="dropdown-divider"></li>' : '';
+    const itemClass = inDropdown ? 'dropdown-item' : 'nav-link';
+    const buttonClass = inDropdown ? 'dropdown-item' : 'btn btn-link nav-link text-start';
+    const bold = path => (!inDropdown && currentPath === path ? ' fw-bold' : '');
+%>
+
+<% if (inDropdown) { %>
+    <%- open %>
+        <a class="<%= itemClass %>" href="/users/<%= currentUser.username %>">Profile Settings</a>
+    <%- close %>
+<% } %>
+
+<%- open %>
+    <a class="<%= itemClass %><%= bold('/account') %>" href="/account">Account Settings</a>
+<%- close %>
+
+<%- divider %>
+
+<%# Other accounts signed in on this device. %>
+<% for (const account of otherAccounts) { %>
+    <%- open %>
+        <form action="/accounts/<%= account._id %>/switch" method="POST" class="m-0">
+            <button type="submit" class="<%= buttonClass %> d-flex align-items-center gap-2">
+                <%- include('../users/avatar', { user: account, size: 'sm' }) %>
+                Switch to <%= account.name %>
+            </button>
+        </form>
+    <%- close %>
+<% } %>
+
+<%- open %>
+    <a class="<%= itemClass %>" href="/login?add=1">Add Other Account</a>
+<%- close %>
+
+<%- divider %>
+
+<%- open %>
+    <form action="/logout" method="POST" class="m-0">
+        <button type="submit" class="<%= buttonClass %>">
+            <%= otherAccounts.length ? 'Sign Out of All Accounts' : 'Sign Out' %>
+        </button>
+    </form>
+<%- close %>

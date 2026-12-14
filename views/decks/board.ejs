@@ -1,0 +1,30 @@
+<!-- The deck or sideboard, grouped by card type, in both views. CSS shows
+     one of them depending on the List / Cards toggle (#deckBoards). -->
+
+<!-- List view: one row per card. -->
+<div class="deck-list-view">
+    <% for (const group of groups) { %>
+        <h3 class="h6 mt-3"><%= group.category %> (<%= group.count %>)</h3>
+
+        <ul class="list-group mb-2">
+            <% for (const entry of group.cards) { %>
+                <%- include('cardRow', { entry, board }) %>
+            <% } %>
+        </ul>
+    <% } %>
+</div>
+
+<!-- Cards view: each group is a column of overlapping card images. -->
+<div class="deck-stacks mt-3">
+    <% for (const group of groups) { %>
+        <section class="deck-stack">
+            <h3 class="h6"><%= group.category %> (<%= group.count %>)</h3>
+
+            <div class="deck-stack-cards">
+                <% for (const entry of group.cards) { %>
+                    <%- include('cardTile', { entry, board }) %>
+                <% } %>
+            </div>
+        </section>
+    <% } %>
+</div>

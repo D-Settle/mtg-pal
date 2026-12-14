@@ -1,0 +1,13 @@
+<%# A user's profile picture as a circle, or their first initial when they
+     haven't added one. size: 'sm' (menus), 'md' (navbar menu button), 'lg' (profile). %>
+<% if (user.avatarUrl) { %>
+    <img
+        src="<%= user.avatarUrl %>"
+        alt="<%= user.name %>"
+        class="avatar avatar-<%= size %>"
+    >
+<% } else { %>
+    <span class="avatar avatar-<%= size %> avatar-initial" aria-hidden="true">
+        <%= user.name.charAt(0).toUpperCase() %>
+    </span>
+<% } %>

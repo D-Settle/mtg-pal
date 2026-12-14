@@ -1,0 +1,22 @@
+<!-- A card shown large, for people viewing someone else's deck (read-only).
+     Filled in by deckView.js when a card is clicked. -->
+<div
+    class="modal fade"
+    id="cardImageModal"
+    tabindex="-1"
+    aria-label="Card image"
+    aria-hidden="true"
+>
+    <div class="modal-dialog modal-dialog-centered card-image-dialog">
+        <div class="modal-content bg-transparent border-0">
+            <button
+                type="button"
+                class="btn-close btn-close-white ms-auto mb-2"
+                data-bs-dismiss="modal"
+                aria-label="Close"
+            ></button>
+
+            <img id="cardImageModalImage" class="img-fluid card-image-large" alt="">
+        </div>
+    </div>
+</div>
