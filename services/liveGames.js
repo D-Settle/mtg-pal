@@ -113,17 +113,41 @@ const isHost = (game, user) => Boolean(user && game.host.equals(user._id));
 const controls = (game, user, index) =>
     isHost(game, user) || Boolean(user && game.players[index]?.user?.equals(user._id));
 
+// Actions on one game, waiting their turn: each game's changes are saved
+// one at a time on this server, so a burst of taps never collides with
+// itself. (With more than one server, the version check below still
+// keeps two servers from overwriting each other.)
+const queues = new Map();
+
+function oneAtATime(code, task) {
+    const previous = queues.get(code) || Promise.resolve();
+    const run = previous.catch(() => {}).then(task);
+
+    queues.set(code, run);
+    run.catch(() => {}).finally(() => {
+        if (queues.get(code) === run) {
+            queues.delete(code);
+        }
+    });
+
+    return run;
+}
+
 // Applies one action from a player and saves it. If someone else changed
 // the game at the same moment, it starts again from their version.
 // action: { type: 'change', player, delta } | { type: 'undo' } |
 //         { type: 'rematch' } | { type: 'end' } |
 //         seats: { type: 'claim' | 'cancelClaim' | 'approveClaim' |
 //                  'declineClaim' | 'release', player }
-async function applyAction(code, user, action) {
+function applyAction(code, user, action) {
     if (!user) {
-        throw new GameError('Sign in to change life totals.');
+        return Promise.reject(new GameError('Sign in to change life totals.'));
     }
 
+    return oneAtATime(normalizeCode(code), () => saveAction(code, user, action));
+}
+
+async function saveAction(code, user, action) {
     for (let attempt = 0; attempt < 8; attempt++) {
         const game = await findGame(code);
 
