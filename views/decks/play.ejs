@@ -1,0 +1,180 @@
+<%- layout('layouts/boilerplate') %>
+
+<%# Solo playtest of a deck (public/javascripts/playtest.js): shuffle, draw
+    an opening hand (mulligans), then play cards from hand to the
+    battlefield, tap them, and move them between zones by hand. There are no
+    rules: like a real table, you decide. The game is saved in this browser.
+
+    Tap a card for its usual move (hand: play it; battlefield: tap or untap;
+    command zone: cast); its ⋯ button lists every move. Cards can also be
+    dragged: anywhere on the playmat, between zones (data-drop), and out of
+    the library, graveyard and exile (data-pile: their top card). %>
+<script type="application/json" id="playDeck"><%- JSON.stringify(playDeck).replace(/</g, '\\u003c') %></script>
+
+<div id="playtest" class="playtest">
+    <div class="pt-toolbar d-flex flex-wrap align-items-center gap-2 mb-3">
+        <a href="/decks/<%= deck._id %>" class="btn btn-outline-secondary btn-sm">← Deck</a>
+        <h1 class="h5 mb-0 me-auto text-truncate pt-title">
+            <span class="d-none d-sm-inline">Playtest:</span> <%= deck.name %>
+        </h1>
+
+        <span class="badge text-bg-secondary pt-turn" id="ptTurn"></span>
+
+        <div class="pt-life" role="group" aria-label="Life total">
+            <button type="button" class="btn btn-outline-light btn-sm" data-life="-1" aria-label="Lose 1 life">−</button>
+            <span id="ptLife" class="pt-life-value" aria-live="polite"></span>
+            <button type="button" class="btn btn-outline-light btn-sm" data-life="1" aria-label="Gain 1 life">+</button>
+        </div>
+
+        <button type="button" id="ptUndo" class="btn btn-outline-light btn-sm" disabled>Undo</button>
+        <button type="button" id="ptNextTurn" class="btn btn-primary btn-sm">Next Turn</button>
+        <button type="button" id="ptNewGame" class="btn btn-outline-secondary btn-sm">New Game</button>
+    </div>
+
+    <%# Before the game: keep or mulligan the opening hand, then put cards on
+        the bottom. %>
+    <div id="ptMulligan" class="alert alert-info d-flex flex-wrap align-items-center gap-2 d-none" role="status">
+        <span id="ptMulliganText" class="me-auto"></span>
+        <button type="button" id="ptKeep" class="btn btn-success btn-sm">Keep</button>
+        <button type="button" id="ptMulliganButton" class="btn btn-outline-light btn-sm">Mulligan</button>
+    </div>
+
+    <div id="ptEmpty" class="alert alert-warning d-none">
+        This deck has no cards in it yet. Add some cards to playtest it.
+    </div>
+
+    <div class="pt-table">
+        <%# Left: the command zone, library, graveyard and exile, and (on
+            computers) a big view of the card under the mouse. %>
+        <aside class="pt-side">
+            <section class="pt-zone pt-command" aria-labelledby="ptCommandTitle" data-drop="command">
+                <h2 class="pt-zone-title" id="ptCommandTitle">Command Zone</h2>
+                <div class="pt-cards" id="ptCommand"></div>
+            </section>
+
+            <div class="pt-piles">
+                <section class="pt-pile" aria-labelledby="ptLibraryTitle" data-drop="library">
+                    <h2 class="pt-zone-title" id="ptLibraryTitle">Library <span class="pt-count" id="ptLibraryCount"></span></h2>
+                    <button type="button" class="pt-card pt-card-back" id="ptLibrary" data-pile="library" aria-label="Draw a card">
+                        <span>MTG Pal</span>
+                    </button>
+                    <div class="pt-pile-actions">
+                        <button type="button" class="btn btn-outline-light btn-sm" id="ptDraw">Draw</button>
+                        <button type="button" class="btn btn-outline-light btn-sm" id="ptShuffle">Shuffle</button>
+                        <button type="button" class="btn btn-outline-light btn-sm" id="ptSearch">Search</button>
+                        <div class="input-group input-group-sm pt-look">
+                            <button type="button" class="btn btn-outline-light" id="ptLook">Look at top</button>
+                            <input type="number" class="form-control" id="ptLookCount" value="3" min="1" max="20" aria-label="How many cards to look at">
+                        </div>
+                    </div>
+                </section>
+
+                <section class="pt-pile" aria-labelledby="ptGraveyardTitle" data-drop="graveyard">
+                    <h2 class="pt-zone-title" id="ptGraveyardTitle">Graveyard <span class="pt-count" id="ptGraveyardCount"></span></h2>
+                    <button type="button" class="pt-pile-top" id="ptGraveyard" data-pile="graveyard" data-zone-view="graveyard" aria-label="Look through the graveyard"></button>
+                </section>
+
+                <section class="pt-pile" aria-labelledby="ptExileTitle" data-drop="exile">
+                    <h2 class="pt-zone-title" id="ptExileTitle">Exile <span class="pt-count" id="ptExileCount"></span></h2>
+                    <button type="button" class="pt-pile-top" id="ptExile" data-pile="exile" data-zone-view="exile" aria-label="Look through exile"></button>
+                </section>
+            </div>
+
+            <div class="pt-preview d-none d-lg-block" id="ptPreview" aria-hidden="true">
+                <p class="pt-preview-hint">Point at a card to see it here.</p>
+            </div>
+        </aside>
+
+        <%# Middle: the battlefield (a playmat), then your hand. %>
+        <div class="pt-main">
+            <section class="pt-zone pt-battlefield" aria-labelledby="ptBattlefieldTitle">
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <h2 class="pt-zone-title mb-0 me-auto" id="ptBattlefieldTitle">Battlefield</h2>
+                    <button type="button" class="btn btn-outline-light btn-sm" id="ptUntapAll">Untap All</button>
+                    <button type="button" class="btn btn-outline-light btn-sm" data-bs-toggle="modal" data-bs-target="#ptTokenModal">Create Token</button>
+                </div>
+
+                <%# The playmat: cards sit wherever you put them. Positions are
+                    saved as a share of the mat's size, so they fit any screen. %>
+                <div class="pt-mat" id="ptMat" data-drop="battlefield">
+                    <p class="pt-mat-hint" id="ptMatHint">Drag cards here, or tap a card in your hand to play it.</p>
+                    <div class="pt-mat-probe" id="ptMatProbe" aria-hidden="true"></div>
+                    <div class="pt-mat-cards" id="ptMatCards"></div>
+                </div>
+            </section>
+
+            <section class="pt-zone pt-hand-zone" aria-labelledby="ptHandTitle" data-drop="hand">
+                <h2 class="pt-zone-title" id="ptHandTitle">Hand <span class="pt-count" id="ptHandCount"></span></h2>
+                <div class="pt-cards pt-hand" id="ptHand"></div>
+            </section>
+        </div>
+    </div>
+</div>
+
+<%# Every move for one card (opened from its ⋯ button). %>
+<div class="dropdown-menu pt-menu" id="ptMenu" role="menu"></div>
+
+<%# A graveyard, exile, a library search, or the top cards of the library. %>
+<div class="modal fade" id="ptZoneModal" tabindex="-1" aria-labelledby="ptZoneTitle" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="ptZoneTitle"></h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="form-text mt-0" id="ptZoneNote"></p>
+                <input type="search" class="form-control mb-3 d-none" id="ptZoneFilter" placeholder="Find a card by name" aria-label="Find a card by name">
+                <div class="pt-zone-grid" id="ptZoneCards"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<%# One card, big (and its back, for double-faced cards). %>
+<div class="modal fade" id="ptCardModal" tabindex="-1" aria-labelledby="ptCardTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="ptCardTitle"></h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body text-center" id="ptCardBody"></div>
+        </div>
+    </div>
+</div>
+
+<%# Tokens: a name and how many. %>
+<div class="modal fade" id="ptTokenModal" tabindex="-1" aria-labelledby="ptTokenTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" id="ptTokenForm">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="ptTokenTitle">Create Token</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label" for="ptTokenName">Name</label>
+                <input class="form-control" id="ptTokenName" maxlength="40" placeholder="e.g. 1/1 Soldier, Treasure" required>
+
+                <div class="row g-2 mt-2">
+                    <div class="col-7">
+                        <label class="form-label" for="ptTokenKind">Kind</label>
+                        <select class="form-select" id="ptTokenKind">
+                            <option value="creatures">Creature</option>
+                            <option value="other">Artifact, enchantment or other</option>
+                        </select>
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label" for="ptTokenCount">How many</label>
+                        <input type="number" class="form-control" id="ptTokenCount" value="1" min="1" max="50">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary">Create</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="/javascripts/playtest.js"></script>

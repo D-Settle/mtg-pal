@@ -63,7 +63,7 @@ router.get('/players', catchAsync(async (req, res) => {
 }));
 
 // Shares the browser's game live. Sent as JSON: { players: [{ name,
-// username, life }] }. Responds with { code }.
+// username, life, counters, commanderDamage }] }. Responds with { code }.
 router.post('/games', isLoggedIn, express.json({ limit: '20kb' }), catchAsync(async (req, res) => {
     try {
         const game = await liveGames.createGame(req.user, req.body?.players);

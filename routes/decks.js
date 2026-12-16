@@ -21,7 +21,7 @@ const mongoose = require('mongoose');
 // to the deck builder, with the result shown as a flash message.
 const router = express.Router();
 
-const PUBLIC_PATH = /^\/[0-9a-f]{24}(\/prices)?$/i;
+const PUBLIC_PATH = /^\/[0-9a-f]{24}(\/prices|\/play)?$/i;
 
 // Most recent comments shown on a deck.
 const COMMENTS_SHOWN = 100;
@@ -203,6 +203,31 @@ router.get('/:id/prices', catchAsync(async (req, res) => {
 }));
 
 const pickPrice = ({ price, estimated, url } = {}) => ({ price, estimated, url });
+
+// Playtest: draw and play the deck solo in the browser
+// (public/javascripts/playtest.js). Anyone who can view the deck can.
+router.get('/:id/play', catchAsync(async (req, res) => {
+    const deck = await findViewableDeck(req);
+    const card = entry => ({
+        name: entry.name,
+        typeLine: entry.typeLine,
+        manaCost: entry.manaCost,
+        imageUrl: entry.imageUrl,
+        backImageUrl: entry.backImageUrl
+    });
+
+    res.render('decks/play', {
+        deck,
+        playDeck: {
+            id: String(deck._id),
+            name: deck.name,
+            // A saved game is only continued if the deck hasn't changed.
+            version: deck.updatedAt ? deck.updatedAt.getTime() : 0,
+            commanders: deck.commanders.map(card),
+            cards: deck.mainboard.map(entry => ({ ...card(entry), quantity: entry.quantity }))
+        }
+    });
+}));
 
 // The deck builder for its owner; a read-only view for everyone else.
 router.get('/:id', catchAsync(async (req, res) => {

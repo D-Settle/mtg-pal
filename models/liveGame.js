@@ -2,6 +2,15 @@ const mongoose = require("mongoose");
 
 const Schema = mongoose.Schema;
 
+// Counters a player can have (besides commander damage). A player with 10
+// poison counters is out.
+const COUNTER_TYPES = ["poison", "energy", "experience", "rad"];
+
+const CountersSchema = new Schema(
+    Object.fromEntries(COUNTER_TYPES.map(type => [type, { type: Number, default: 0, min: 0 }])),
+    { _id: false }
+);
+
 // Someone asking to take over a typed-name seat ("This is me"). The host
 // approves or declines.
 const ClaimSchema = new Schema(
@@ -41,17 +50,25 @@ const LiveGameSchema = new Schema(
                 username: { type: String, default: null },
                 avatarUrl: { type: String, default: null },
                 life: { type: Number, required: true },
+                counters: { type: CountersSchema, default: () => ({}) },
+                // Commander damage taken, by seat: commanderDamage[2] is how
+                // much the commander in seat 2 has dealt this player. 21
+                // from one commander and they're out.
+                commanderDamage: { type: [Number], default: [] },
                 // A request to take over this seat, waiting for the host.
                 claim: { type: ClaimSchema, default: null }
             }
         ],
 
         // Changes, oldest first, for Undo. Quick taps on one player by the
-        // same person are combined into one change.
+        // same person are combined into one change. kind is "life",
+        // "commander" (from seat source) or a counter type.
         history: [
             {
                 _id: false,
                 player: { type: Number, required: true },
+                kind: { type: String, default: "life" },
+                source: { type: Number, default: null },
                 delta: { type: Number, required: true },
                 by: { type: Schema.Types.ObjectId, ref: "User", required: true },
                 at: { type: Date, required: true }
@@ -78,3 +95,4 @@ LiveGameSchema.methods.keepAlive = function () {
 
 module.exports = mongoose.model("LiveGame", LiveGameSchema);
 module.exports.KEEP_FOR_MS = KEEP_FOR_MS;
+module.exports.COUNTER_TYPES = COUNTER_TYPES;

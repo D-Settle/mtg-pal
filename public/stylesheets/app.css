@@ -843,22 +843,23 @@ a.deck-card-price[href]:hover {
 /* The game: player panels fill the screen below the toolbar. */
 .life-board {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-auto-rows: 1fr;
     gap: 0.75rem;
-    height: calc(100dvh - 11rem);
-    min-height: 420px;
+    /* Fills the screen; grows (and the page scrolls) when many players'
+       counters need more room. */
+    min-height: max(420px, calc(100dvh - 11rem));
     margin-bottom: 1.5rem;
 }
 
 /* Room for the winner banner above the panels. */
 .life-result:not(.d-none) + .life-board {
-    height: calc(100dvh - 15rem);
+    min-height: max(420px, calc(100dvh - 15rem));
 }
 
 /* Phones: two players stack; an odd last player spans the row. */
 .life-board[data-count="2"] {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
 }
 
 .life-board .life-player:last-child:nth-child(odd) {
@@ -866,12 +867,12 @@ a.deck-card-price[href]:hover {
 }
 
 @media (min-width: 768px) {
-    .life-board[data-count="2"] { grid-template-columns: repeat(2, 1fr); }
+    .life-board[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .life-board[data-count="3"],
     .life-board[data-count="5"],
-    .life-board[data-count="6"] { grid-template-columns: repeat(3, 1fr); }
+    .life-board[data-count="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .life-board[data-count="7"],
-    .life-board[data-count="8"] { grid-template-columns: repeat(4, 1fr); }
+    .life-board[data-count="8"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
     .life-board .life-player:last-child:nth-child(odd) {
         grid-column: auto;
@@ -889,6 +890,38 @@ a.deck-card-price[href]:hover {
     border-radius: 1rem;
     background: color-mix(in srgb, var(--player-color) 16%, var(--bs-body-bg));
     transition: opacity 0.2s, filter 0.2s;
+    /* Sizes inside follow the panel's width (cqw), not the screen's. */
+    container-type: inline-size;
+    /* Keeps the picture layer (below) behind this panel's content. */
+    isolation: isolate;
+}
+
+/* A player with a profile picture: it shows as a circle behind the life
+   total, at 70% opacity, no bigger than the saved picture (256px) so it
+   stays sharp. The total and − + get a shadow to stay readable. */
+.life-main {
+    position: relative;
+}
+
+.life-player.has-image .life-main::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: -1;
+    height: min(256px, 92%, 52cqw);
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    border: 3px solid color-mix(in srgb, var(--player-color) 70%, transparent);
+    border-radius: 50%;
+    background: var(--player-image) center / cover no-repeat;
+    opacity: 0.7;
+    pointer-events: none;
+}
+
+.life-player.has-image .life-value,
+.life-player.has-image .life-tap {
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 12px rgba(0, 0, 0, 0.6);
 }
 
 .life-name {
@@ -909,7 +942,7 @@ a.deck-card-price[href]:hover {
     display: grid;
     grid-template-columns: 1fr auto 1fr;
     align-items: stretch;
-    min-height: 0;
+    min-height: 5rem;
 }
 
 .life-tap,
@@ -922,7 +955,7 @@ a.deck-card-price[href]:hover {
 }
 
 .life-tap {
-    font-size: clamp(1.75rem, 6vmin, 3rem);
+    font-size: clamp(1.75rem, min(11cqw, 6vh), 4.5rem);
     opacity: 0.6;
     border-radius: 0.75rem;
 }
@@ -948,7 +981,7 @@ a.deck-card-price[href]:hover {
 }
 
 .life-value {
-    font-size: clamp(3rem, 13vmin, 7rem);
+    font-size: clamp(2.5rem, min(30cqw, 15vh), 10rem);
     font-weight: 700;
     line-height: 1;
     font-variant-numeric: tabular-nums;
@@ -975,6 +1008,7 @@ a.deck-card-price[href]:hover {
 
 .life-step {
     padding: 0.35rem 0.9rem;
+    font-size: clamp(1rem, min(4.5cqw, 2.6vh), 1.5rem);
     border-radius: 999px;
     font-weight: 600;
     opacity: 0.75;
@@ -1045,4 +1079,792 @@ a.deck-card-price[href]:hover {
 
 .life-claim:empty {
     display: none;
+}
+
+/* Life tracker: commander damage and counters. */
+
+/* Text and buttons in a panel grow with its width (cqw), but not past
+   what fits the screen's height (vh). */
+.life-name {
+    padding: 0 0.5rem;
+    font-size: clamp(1rem, min(4.5cqw, 2.6vh), 1.5rem);
+}
+
+/* Long names end in "…". */
+.life-name-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Counters (poison, energy, ...) under the name, and commander damage
+   along the bottom: centered rows that wrap when full. */
+.life-counters,
+.life-commander {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.4em;
+    font-size: clamp(0.8rem, min(3.3cqw, 1.8vh), 1.15rem);
+}
+
+.life-counters {
+    margin-top: 0.5rem;
+}
+
+.life-commander {
+    margin-top: 0.4rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.life-counter,
+.life-cmd-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.15em 0.5em;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.25);
+    font-size: clamp(0.8rem, min(3.3cqw, 1.8vh), 1.15rem);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+
+/* Commander damage: outlined in the color of the commander's player. */
+.life-cmd-chip {
+    border-color: color-mix(in srgb, var(--player-color) 70%, transparent);
+}
+
+.life-cmd-dot {
+    width: 0.7em;
+    height: 0.7em;
+    margin: 0 0.1rem;
+    border-radius: 50%;
+    background: var(--player-color);
+}
+
+.life-counter-value {
+    min-width: 1.2em;
+    text-align: center;
+}
+
+/* Narrow panels (phones, many players): tighter counters, so two fit
+   side by side. */
+@container (max-width: 240px) {
+    .life-counters,
+    .life-commander {
+        gap: 0.2rem;
+    }
+
+    .life-counter {
+        gap: 0;
+        padding: 0.05rem 0.15rem;
+        font-size: 0.75rem;
+    }
+
+    .life-counter .life-counter-step {
+        width: 1.6em;
+        height: 1.6em;
+    }
+
+    .life-counter-value {
+        min-width: 1ch;
+    }
+}
+
+.life-counter-step {
+    width: 1.8em;
+    height: 1.8em;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--bs-body-color);
+    touch-action: manipulation;
+    user-select: none;
+}
+
+.life-counter-step:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.life-counter-step:disabled {
+    opacity: 0.3;
+}
+
+/* At the limit (10 poison, 21 commander damage). */
+.life-counter.is-lethal,
+.life-cmd-chip.is-lethal {
+    border-color: #ff6b6b;
+    background: rgba(255, 107, 107, 0.25);
+}
+
+.life-out-reason {
+    display: block;
+    font-size: 0.8rem;
+    letter-spacing: 0.05em;
+    text-align: center;
+}
+
+.life-out-reason:empty {
+    display: none;
+}
+
+/* Dice roller (views/life/diceModal.ejs, public/javascripts/dice.js). */
+.dice-sides {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 0.35rem;
+}
+
+.dice-sides .btn {
+    padding-left: 0;
+    padding-right: 0;
+    font-weight: 600;
+}
+
+@media (max-width: 420px) {
+    .dice-sides {
+        grid-template-columns: repeat(4, 1fr);
+    }
+}
+
+.dice-count {
+    max-width: 12rem;
+}
+
+/* Where the dice land. The perspective makes their turns look 3D. */
+.dice-stage {
+    --die: 64px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    min-height: calc(var(--die) + 2.5rem);
+    padding: 1.25rem 0.5rem;
+    border-radius: 0.75rem;
+    background:
+        radial-gradient(ellipse at center, rgba(255, 255, 255, 0.07), transparent 70%),
+        var(--bs-tertiary-bg);
+    perspective: 700px;
+}
+
+.dice-stage:empty::before {
+    content: "Pick your dice, then roll.";
+    color: var(--bs-secondary-color);
+    font-size: 0.9rem;
+}
+
+.die {
+    position: relative;
+    width: var(--die);
+    height: var(--die);
+    transform-style: preserve-3d;
+}
+
+/* A d6: six faces with pips, folded into a cube. */
+.die-cube {
+    --half: calc(var(--die) / 2);
+    position: absolute;
+    inset: 0;
+    transform-style: preserve-3d;
+}
+
+.die-cube-face {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+    padding: 14%;
+    border-radius: 16%;
+    background: linear-gradient(145deg, #fbf8ef, #d9cfb8);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), inset 0 -4px 8px rgba(0, 0, 0, 0.12);
+    backface-visibility: hidden;
+}
+
+.die-pip {
+    place-self: center;
+    width: 72%;
+    height: 72%;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #4a4a4a, #111);
+}
+
+/* Other dice: their usual shape with the number in the middle. */
+.die-flat {
+    position: absolute;
+    inset: 0;
+}
+
+.die-flat svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.45));
+}
+
+.die-outline > * {
+    fill: #efe7d4;
+    stroke: #8a7f66;
+    stroke-width: 3;
+    stroke-linejoin: round;
+}
+
+.die-lines > * {
+    fill: none;
+    stroke: rgba(0, 0, 0, 0.22);
+    stroke-width: 2;
+    stroke-linejoin: round;
+}
+
+.die-number {
+    position: absolute;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: #1d1d1d;
+    font-size: calc(var(--die) * 0.36);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.die-number[data-digits="3"] {
+    font-size: calc(var(--die) * 0.28);
+}
+
+.die-number[data-digits="4"] {
+    font-size: calc(var(--die) * 0.22);
+}
+
+/* A natural 20 glows green, a 1 red. */
+.die.is-best .die-outline > * {
+    stroke: #2f9e44;
+    stroke-width: 5;
+}
+
+.die.is-best svg {
+    filter: drop-shadow(0 0 10px rgba(64, 192, 87, 0.9));
+}
+
+.die.is-worst .die-outline > * {
+    stroke: #e03131;
+    stroke-width: 5;
+}
+
+.die.is-worst svg {
+    filter: drop-shadow(0 0 10px rgba(255, 107, 107, 0.9));
+}
+
+.dice-result {
+    min-height: 3.5rem;
+    margin-top: 0.75rem;
+    text-align: center;
+}
+
+.dice-total {
+    font-size: 2.5rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.dice-total-label {
+    display: block;
+    margin-bottom: 0.2rem;
+    color: var(--bs-secondary-color);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.dice-detail {
+    margin-top: 0.25rem;
+    color: var(--bs-secondary-color);
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+/* Playtest (views/decks/play.ejs, public/javascripts/playtest.js). */
+.playtest {
+    --card-w: 88px;
+}
+
+.pt-title {
+    min-width: 0;
+}
+
+.pt-life {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.pt-life-value {
+    min-width: 2.5ch;
+    font-size: 1.1rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+
+/* Computers: zones on the left, battlefield and hand on the right.
+   Smaller screens: zones on top. */
+.pt-table {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+}
+
+@media (min-width: 992px) {
+    .pt-table {
+        grid-template-columns: 240px minmax(0, 1fr);
+        align-items: start;
+    }
+}
+
+.pt-side {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+}
+
+.pt-zone-title {
+    margin-bottom: 0.4rem;
+    color: var(--bs-secondary-color);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.pt-count {
+    margin-left: 0.25rem;
+    color: var(--bs-body-color);
+}
+
+.pt-command.is-empty {
+    display: none;
+}
+
+/* An empty command zone (the commander is out): an outline to drop it on. */
+.pt-command .pt-cards:empty {
+    width: var(--card-w);
+    aspect-ratio: 488 / 680;
+    border: 1px dashed rgba(255, 255, 255, 0.25);
+    border-radius: 4.75% / 3.5%;
+}
+
+/* The library across the top (the pile, its buttons beside it), then the
+   graveyard and exile side by side. */
+.pt-piles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+
+.pt-piles .pt-pile:first-child {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 0.75rem;
+    align-items: start;
+}
+
+.pt-piles .pt-pile:first-child .pt-zone-title {
+    grid-column: 1 / -1;
+}
+
+.pt-pile-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 0.35rem;
+}
+
+.pt-look {
+    width: auto;
+    flex-wrap: nowrap;
+}
+
+.pt-look .form-control {
+    max-width: 3.5rem;
+}
+
+/* A card: the picture, card-shaped. Tapped cards turn sideways. */
+.pt-card {
+    position: relative;
+    flex: none;
+    width: var(--card-w);
+    aspect-ratio: 488 / 680;
+    transition: transform 0.15s, margin 0.15s;
+}
+
+.pt-card-face {
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 4.75% / 3.5%;
+    background: #2b2b2b;
+    color: var(--bs-body-color);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.pt-card-face img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+button.pt-card-face:focus-visible {
+    outline: 3px solid var(--bs-primary);
+    outline-offset: 2px;
+}
+
+/* A card without a picture (or a token): its name and type. */
+.pt-card-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    height: 100%;
+    padding: 0.5rem 0.4rem;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: inherit;
+    background: linear-gradient(160deg, #3b3f46, #23262b);
+    font-size: 0.7rem;
+    line-height: 1.2;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.pt-card-text small {
+    color: var(--bs-secondary-color);
+}
+
+.pt-card.is-token .pt-card-text {
+    border-style: dashed;
+    background: linear-gradient(160deg, #3d3a2b, #24231c);
+}
+
+.pt-card.is-tapped {
+    transform: rotate(90deg);
+    margin: 0 calc(var(--card-w) * 0.2);
+}
+
+/* The ⋯ button: top left, so it shows on overlapping cards in a hand. */
+.pt-card-menu {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    width: 1.6rem;
+    height: 1.6rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.7);
+    color: #fff;
+    font-weight: 700;
+    line-height: 1;
+}
+
+@media (hover: hover) {
+    .pt-card-menu {
+        opacity: 0;
+        transition: opacity 0.15s;
+    }
+
+    .pt-card:hover .pt-card-menu,
+    .pt-card:focus-within .pt-card-menu {
+        opacity: 1;
+    }
+}
+
+.pt-tax {
+    position: absolute;
+    bottom: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 0.05rem 0.4rem;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.8);
+    color: #ffd43b;
+    font-size: 0.7rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+/* The library: a card back (not a real one). */
+.pt-card-back {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 2px solid #5c4a2e;
+    border-radius: 4.75% / 3.5%;
+    background:
+        radial-gradient(circle at 50% 50%, rgba(255, 220, 150, 0.25), transparent 60%),
+        repeating-linear-gradient(45deg, #3a2a17 0 6px, #2c1f10 6px 12px);
+    color: #f1d9a6;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45), 3px 3px 0 #1c140a, 5px 5px 0 #120d06;
+}
+
+.pt-card-back:disabled {
+    cursor: default;
+}
+
+.pt-card-back.is-empty {
+    opacity: 0.3;
+    box-shadow: none;
+}
+
+/* Graveyard and exile: the top card (or an empty outline). */
+.pt-pile-top {
+    display: block;
+    width: var(--card-w);
+    aspect-ratio: 488 / 680;
+    padding: 0;
+    border: 1px dashed rgba(255, 255, 255, 0.25);
+    border-radius: 4.75% / 3.5%;
+    background: none;
+    color: var(--bs-secondary-color);
+}
+
+.pt-pile-top:not(:disabled) {
+    border: 0;
+}
+
+.pt-pile-top .pt-card {
+    width: 100%;
+}
+
+.pt-pile-empty {
+    font-size: 0.75rem;
+}
+
+/* Computers: the card under the mouse, big. */
+.pt-preview {
+    position: sticky;
+    top: 1rem;
+}
+
+.pt-preview img {
+    width: 100%;
+    border-radius: 4.75% / 3.5%;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+}
+
+.pt-preview-hint {
+    color: var(--bs-secondary-color);
+    font-size: 0.85rem;
+}
+
+/* The battlefield: a playmat. Each card sits at its spot (--x and --y,
+   its center as a share of the mat's size; --z stacks them). Cards are
+   sized to the mat, so a game looks the same on any screen. */
+.pt-mat {
+    position: relative;
+    container-type: inline-size;
+    height: clamp(380px, 62vh, 720px);
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 0.75rem;
+    background:
+        radial-gradient(ellipse at 50% 45%, rgba(64, 140, 110, 0.28), transparent 70%),
+        radial-gradient(circle at 50% 50%, #17271f, #0e1713);
+    box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.55);
+    --card-w: clamp(52px, 9cqw, 104px);
+}
+
+.pt-mat-hint {
+    position: absolute;
+    inset: 50% 1rem auto;
+    margin: 0;
+    transform: translateY(-50%);
+    color: rgba(255, 255, 255, 0.35);
+    font-size: 0.9rem;
+    text-align: center;
+    pointer-events: none;
+}
+
+/* An invisible card, to measure the size of cards on the mat. */
+.pt-mat-probe {
+    position: absolute;
+    width: var(--card-w);
+    aspect-ratio: 488 / 680;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.pt-mat-cards {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+}
+
+.pt-mat-cards .pt-card {
+    position: absolute;
+    left: calc(var(--x) * 100%);
+    top: calc(var(--y) * 100%);
+    z-index: var(--z);
+    translate: -50% -50%;
+}
+
+.pt-mat-cards .pt-card.is-tapped {
+    margin: 0;
+}
+
+/* Dragging: the card being moved fades, a copy follows the pointer, and
+   the zone it would land in lights up. */
+.pt-card,
+.pt-card-back,
+.pt-pile-top {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+@media (hover: hover) {
+    .pt-mat-cards .pt-card-face,
+    .pt-command .pt-card-face {
+        cursor: grab;
+    }
+}
+
+/* Touch: cards on the mat, in the command zone and on the piles drag at
+   once; the hand still scrolls sideways. */
+.pt-mat-cards .pt-card-face,
+.pt-command .pt-card-face,
+.pt-card-back,
+.pt-pile-top {
+    touch-action: none;
+}
+
+.pt-hand .pt-card-face {
+    touch-action: pan-x;
+}
+
+.pt-card.is-dragging {
+    opacity: 0.3;
+}
+
+.pt-ghost {
+    position: fixed;
+    z-index: 1100;
+    margin: 0 !important;
+    translate: -50% -50%;
+    pointer-events: none;
+    filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.6));
+}
+
+.pt-ghost .pt-card-face {
+    box-shadow: none;
+}
+
+body.pt-is-dragging,
+body.pt-is-dragging * {
+    cursor: grabbing !important;
+}
+
+.is-drop-target {
+    outline: 2px dashed var(--bs-primary);
+    outline-offset: 3px;
+    border-radius: 0.5rem;
+}
+
+.pt-mat.is-drop-target {
+    outline-offset: -4px;
+    border-radius: 0.75rem;
+}
+
+.pt-cards {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+/* The hand: bigger cards, overlapping; the one you point at rises. */
+.pt-hand-zone {
+    margin-top: 1rem;
+}
+
+.pt-hand {
+    --card-w: 130px;
+    flex-wrap: nowrap;
+    min-height: calc(var(--card-w) * 1.4 + 1.5rem);
+    padding: 1rem 0.5rem 0.5rem;
+    overflow-x: auto;
+    gap: 0;
+}
+
+.pt-hand .pt-card + .pt-card {
+    margin-left: calc(var(--card-w) * -0.3);
+}
+
+.pt-hand .pt-card:hover,
+.pt-hand .pt-card:focus-within {
+    z-index: 2;
+    transform: translateY(-10px);
+}
+
+@media (max-width: 575.98px) {
+    .playtest {
+        --card-w: 64px;
+    }
+
+    .pt-hand {
+        --card-w: 96px;
+    }
+}
+
+/* The ⋯ menu. */
+.pt-menu {
+    position: absolute;
+    z-index: 1060;
+}
+
+/* Looking through a zone. */
+.pt-zone-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 1rem;
+}
+
+.pt-zone-tile .pt-card {
+    width: 100%;
+}
+
+.pt-zone-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-top: 0.4rem;
+}
+
+.pt-zone-actions .btn {
+    --bs-btn-padding-x: 0.4rem;
+    --bs-btn-padding-y: 0.1rem;
+    --bs-btn-font-size: 0.75rem;
+}
+
+.pt-card-big {
+    width: 336px;
+    max-width: 100%;
+    margin: 0.25rem;
+    border-radius: 4.75% / 3.5%;
 }

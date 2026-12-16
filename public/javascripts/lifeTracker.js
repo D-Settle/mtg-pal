@@ -25,6 +25,9 @@
     const DEFAULT_PLAYERS = 4;
     const STORAGE_KEY = 'mtgpal.lifeTracker.v1';
     const GROUP_MS = 1500;
+    const POISON_LIMIT = 10;
+    const COMMANDER_LIMIT = 21;
+    const COUNTER_LIMIT = 999;
 
     const byId = id => document.getElementById(id);
     const readJson = id => (byId(id) ? JSON.parse(byId(id).textContent) : null);
@@ -42,7 +45,9 @@
 
     // What's saved in this browser:
     // { seats: [{ name, user }], game: { players, history } | null, liveCode }
-    // A local player: { name, user: { username, name, avatarUrl } | null, life }.
+    // A local player: { name, user: { username, name, avatarUrl } | null, life,
+    //   counters: { poison, ... }, commanderDamage: [by seat] }.
+    // A history entry: { player, kind, source, delta, at }.
     let saved = load();
 
 
@@ -97,15 +102,80 @@
         return initial;
     }
 
-    const isOut = player => player.life <= 0;
+    // Counters every player has, shown on their panel. (The server's list
+    // is in models/liveGame.js.)
+    const COUNTERS = [
+        { type: 'poison', label: 'Poison', symbol: '\u2620\uFE0F', limit: POISON_LIMIT },
+        { type: 'energy', label: 'Energy', symbol: '\u26A1' },
+        { type: 'experience', label: 'Experience', symbol: '\u2B50' },
+        { type: 'rad', label: 'Rad', symbol: '\u2622\uFE0F' }
+    ];
+
+    const counterOf = (player, type) => player.counters?.[type] || 0;
+    const damageFrom = (player, source) => player.commanderDamage?.[source] || 0;
+
+    // Why a player is out ('' if they aren't): 0 life, 10 poison
+    // counters, or 21 damage from one commander.
+    function outReason(player) {
+        if (player.life <= 0) {
+            return 'life';
+        }
+
+        if (counterOf(player, 'poison') >= POISON_LIMIT) {
+            return 'poison';
+        }
+
+        if ((player.commanderDamage || []).some(damage => damage >= COMMANDER_LIMIT)) {
+            return 'commander';
+        }
+
+        return '';
+    }
+
+    const isOut = player => Boolean(outReason(player));
     const isGameOver = players => players.filter(player => !isOut(player)).length <= 1;
+
+    // Changes a player's life, a counter, or the commander damage they've
+    // taken from the commander in seat source (which also takes away that
+    // much life). Counters stop at 0. Returns how much it actually changed.
+    // Same rules as the server (services/liveGames.js).
+    function changeBy(players, index, kind, source, delta) {
+        const player = players[index];
+
+        if (kind === 'life') {
+            player.life += delta;
+            return delta;
+        }
+
+        const before = kind === 'commander' ? damageFrom(player, source) : counterOf(player, kind);
+        const after = Math.min(Math.max(before + delta, 0), COUNTER_LIMIT);
+
+        if (kind === 'commander') {
+            player.commanderDamage = players.map((_, seat) => damageFrom(player, seat));
+            player.commanderDamage[source] = after;
+            player.life -= after - before;
+        } else {
+            player.counters = { ...player.counters, [kind]: after };
+        }
+
+        return after - before;
+    }
 
     // Each player's life at the last redraw, to show how much it changed.
     let shownLives = [];
     const changes = new Map(); // player index → { delta, timer }
 
-    // players: [{ name, picture: { name, avatarUrl } | null, life }]
-    function buildBoard(players, onTap) {
+    // The board as last drawn, for the counters dialog and the buttons:
+    // { players, canControl(index) }.
+    let view = { players: [], canControl: () => false };
+
+    // Called with { player, kind, source, delta } when a button is tapped.
+    let onChange = () => {};
+
+    // players: [{ name, picture: { name, avatarUrl } | null, life,
+    //             counters, commanderDamage }]
+    function buildBoard(players, handleChange) {
+        onChange = handleChange;
         board.dataset.count = players.length;
         shownLives = players.map(player => player.life);
         changes.forEach(change => clearTimeout(change.timer));
@@ -114,12 +184,14 @@
         board.replaceChildren(...players.map((player, index) => {
             const panel = playerTemplate.content.firstElementChild.cloneNode(true);
             panel.dataset.color = index;
-            paintName(panel, player);
+            panel.dataset.index = index;
 
-            panel.querySelectorAll('[data-delta]').forEach(button => {
-                button.addEventListener('click', () => onTap(index, Number(button.dataset.delta)));
+            panel.querySelectorAll('.life-tap, .life-step').forEach(button => {
+                button.dataset.kind = 'life';
+                button.dataset.player = index;
             });
 
+            paintName(panel, player);
             return panel;
         }));
     }
@@ -137,18 +209,32 @@
         name.dataset.signature = signature;
         name.replaceChildren();
 
+        // Their profile picture, in a circle behind the life total
+        // (see .has-image in app.css).
+        const imageUrl = player.picture?.avatarUrl;
+        panel.classList.toggle('has-image', Boolean(imageUrl));
+        if (imageUrl) {
+            panel.style.setProperty('--player-image', `url("${imageUrl.replace(/["\\\n]/g, '')}")`);
+        } else {
+            panel.style.removeProperty('--player-image');
+        }
+
         if (player.picture) {
             name.append(avatar(player.picture, 'sm'));
         }
-        name.append(document.createTextNode(player.name));
+        const text = document.createElement('span');
+        text.className = 'life-name-text';
+        text.textContent = player.name;
+        name.append(text);
 
-        panel.querySelectorAll('[data-delta]').forEach(button => {
+        panel.querySelectorAll('.life-tap, .life-step').forEach(button => {
             const delta = Number(button.dataset.delta);
             button.setAttribute(
                 'aria-label',
                 `${player.name}: ${delta < 0 ? 'lose' : 'gain'} ${Math.abs(delta)} life`
             );
         });
+
     }
 
     function noteChange(index, delta) {
@@ -172,16 +258,149 @@
         }
     }
 
+    // A − or + button for a counter or commander damage.
+    function stepButton(index, kind, source, delta, label, className) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = className;
+        button.textContent = delta < 0 ? '\u2212' : '+';
+        button.dataset.player = index;
+        button.dataset.kind = kind;
+        button.dataset.delta = delta;
+        if (source !== null) {
+            button.dataset.source = source;
+        }
+        button.setAttribute('aria-label', label);
+        return button;
+    }
+
+    // Shows a value: <span data-value="poison"> or "commander:2".
+    function valueSpan(key) {
+        const value = document.createElement('span');
+        value.className = 'life-counter-value';
+        value.dataset.value = key;
+        return value;
+    }
+
+    // Fills in the counter values on a panel.
+    function paintValues(area, player) {
+        area.querySelectorAll('[data-value]').forEach(element => {
+            const [kind, source] = element.dataset.value.split(':');
+            const value = kind === 'commander' ? damageFrom(player, Number(source)) : counterOf(player, kind);
+            const limit = kind === 'commander' ? COMMANDER_LIMIT : COUNTERS.find(c => c.type === kind)?.limit;
+
+            element.textContent = value;
+            element.closest('.life-counter')
+                ?.classList.toggle('is-lethal', Boolean(limit && value >= limit));
+        });
+    }
+
+    // Which change buttons work: only for players you can change, still in
+    // a game that isn't over, and counters can't go below 0.
+    function paintButtons(area) {
+        const { players, canControl } = view;
+        const gameOver = isGameOver(players);
+
+        area.querySelectorAll('button[data-kind]').forEach(button => {
+            const index = Number(button.dataset.player);
+            const player = players[index];
+            const kind = button.dataset.kind;
+            const delta = Number(button.dataset.delta);
+            let disabled = !player || !canControl(index) || isOut(player) || gameOver;
+
+            if (!disabled && kind !== 'life') {
+                const value = kind === 'commander'
+                    ? damageFrom(player, Number(button.dataset.source))
+                    : counterOf(player, kind);
+                disabled = delta < 0 ? value <= 0 : value >= COUNTER_LIMIT;
+            }
+
+            button.disabled = disabled;
+        });
+    }
+
+    // A counter on a panel: − symbol value + (just symbol and value for
+    // players you can't change).
+    function counterChip(index, kind, source, symbol, label, allowed) {
+        const chip = document.createElement('div');
+        chip.className = 'life-counter';
+        chip.title = label;
+
+        const value = valueSpan(kind === 'commander' ? `commander:${source}` : kind);
+        value.setAttribute('aria-label', label);
+
+        chip.append(
+            ...(allowed ? [stepButton(index, kind, source, -1, `${label}: remove 1`, 'life-counter-step')] : []),
+            symbol,
+            value,
+            ...(allowed ? [stepButton(index, kind, source, 1, `${label}: add 1`, 'life-counter-step')] : [])
+        );
+        return chip;
+    }
+
+    // Always shown on a panel: the player's counters at the top, and the
+    // commander damage they've taken from each opponent at the bottom (a
+    // chip in that opponent's color).
+    function paintExtras(panel, player, index, allowed) {
+        const counterRow = panel.querySelector('.life-counters');
+        const commanderRow = panel.querySelector('.life-commander');
+        const { players } = view;
+        const signature = [players.map(other => other.name).join(','), allowed].join('|');
+
+        if (counterRow.dataset.signature !== signature) {
+            counterRow.dataset.signature = signature;
+
+            counterRow.replaceChildren(...COUNTERS.map(counter => {
+                const symbol = document.createElement('span');
+                symbol.className = 'life-counter-symbol';
+                symbol.setAttribute('aria-hidden', 'true');
+                symbol.textContent = counter.symbol;
+
+                const chip = counterChip(
+                    index, counter.type, null, symbol,
+                    `${player.name}: ${counter.label.toLowerCase()}`, allowed
+                );
+                chip.title = counter.limit
+                    ? `${counter.label} (${counter.limit} and they're out)`
+                    : counter.label;
+                return chip;
+            }));
+
+            commanderRow.replaceChildren(...players.flatMap((other, seat) => {
+                if (seat === index) {
+                    return [];
+                }
+
+                const dot = document.createElement('span');
+                dot.className = 'life-cmd-dot';
+                dot.setAttribute('aria-hidden', 'true');
+
+                const chip = counterChip(
+                    index, 'commander', seat, dot,
+                    `${player.name}: commander damage from ${other.name}`, allowed
+                );
+                chip.classList.add('life-cmd-chip');
+                chip.dataset.color = seat;
+                chip.title = `Commander damage from ${other.name} (${COMMANDER_LIMIT} and they're out; also takes life)`;
+                return [chip];
+            }));
+        }
+
+        paintValues(panel, player);
+    }
+
     // Redraws totals and which buttons work. canControl(index) says whether
     // this person may change that player; status is the toolbar text;
     // decorate(panel, index) adds anything else (live seat claims).
     function renderBoard(players, { canControl = () => true, status = '', decorate } = {}) {
+        view = { players, canControl };
+
         const panels = board.querySelectorAll('.life-player');
         const gameOver = isGameOver(players);
 
         players.forEach((player, index) => {
             const panel = panels[index];
-            const out = isOut(player);
+            const reason = outReason(player);
             const allowed = canControl(index);
 
             if (shownLives[index] !== undefined && player.life !== shownLives[index]) {
@@ -191,15 +410,16 @@
 
             paintName(panel, player);
             decorate?.(panel, index);
+            paintExtras(panel, player, index, allowed);
 
-            panel.classList.toggle('is-out', out);
+            panel.classList.toggle('is-out', Boolean(reason));
             panel.classList.toggle('is-readonly', !allowed);
             panel.querySelector('.life-value').textContent = player.life;
-            panel.querySelectorAll('button[data-delta]').forEach(button => {
-                button.disabled = out || gameOver || !allowed;
-            });
+            panel.querySelector('.life-out-reason').textContent = OUT_REASONS[reason] || '';
             paintChange(index);
         });
+
+        paintButtons(board);
 
         const left = players.filter(player => !isOut(player));
         statusText.textContent = status || `${left.length} of ${players.length} players left`;
@@ -211,6 +431,27 @@
                 : 'Game over: no players left.';
         }
     }
+
+    const OUT_REASONS = { poison: 'Poison', commander: 'Commander damage' };
+
+
+    // Taps on any − or + (life, counters, commander damage).
+    function handleTap(event) {
+        const button = event.target.closest('button[data-kind]');
+
+        if (!button || button.disabled) {
+            return;
+        }
+
+        onChange({
+            player: Number(button.dataset.player),
+            kind: button.dataset.kind,
+            source: button.dataset.source === undefined ? null : Number(button.dataset.source),
+            delta: Number(button.dataset.delta)
+        });
+    }
+
+    board.addEventListener('click', handleTap);
 
 
     if (liveData) {
@@ -233,7 +474,9 @@
         const localPlayers = () => saved.game.players.map(player => ({
             name: player.name,
             picture: player.user,
-            life: player.life
+            life: player.life,
+            counters: player.counters,
+            commanderDamage: player.commanderDamage
         }));
 
         function showSetup() {
@@ -452,7 +695,9 @@
                 players: saved.seats.map((seat, index) => ({
                     name: playerName(seat, index),
                     user: seat.user,
-                    life: STARTING_LIFE
+                    life: STARTING_LIFE,
+                    counters: {},
+                    commanderDamage: []
                 })),
                 history: []
             };
@@ -464,7 +709,7 @@
         function showGame() {
             setupSection.classList.add('d-none');
             gameSection.classList.remove('d-none');
-            buildBoard(localPlayers(), changeLife);
+            buildBoard(localPlayers(), change);
             render();
         }
 
@@ -473,29 +718,34 @@
             undoButton.disabled = saved.game.history.length === 0;
         }
 
-        function changeLife(index, delta) {
+        function change({ player: index, kind, source, delta }) {
             const { players, history } = saved.game;
-            const player = players[index];
 
-            if (isOut(player) || isGameOver(players)) {
+            if (isOut(players[index]) || isGameOver(players)) {
                 return;
             }
 
-            player.life += delta;
+            const applied = changeBy(players, index, kind, source, delta);
 
-            // Group quick taps on the same player into one change.
+            if (applied === 0) {
+                return;
+            }
+
+            // Group quick taps on the same thing into one change.
             const now = Date.now();
             const last = history[history.length - 1];
+            const same = last && last.player === index && (last.kind || 'life') === kind &&
+                (last.source ?? null) === source && now - last.at < GROUP_MS;
 
-            if (last && last.player === index && now - last.at < GROUP_MS) {
-                last.delta += delta;
+            if (same) {
+                last.delta += applied;
                 last.at = now;
 
                 if (last.delta === 0) {
                     history.pop();
                 }
             } else {
-                history.push({ player: index, delta, at: now });
+                history.push({ player: index, kind, source, delta: applied, at: now });
             }
 
             save();
@@ -509,7 +759,7 @@
                 return;
             }
 
-            saved.game.players[entry.player].life -= entry.delta;
+            changeBy(saved.game.players, entry.player, entry.kind || 'life', entry.source ?? null, -entry.delta);
             save();
             render();
         }
@@ -538,7 +788,9 @@
                         players: saved.game.players.map(player => ({
                             name: player.name,
                             username: player.user?.username || null,
-                            life: player.life
+                            life: player.life,
+                            counters: player.counters || {},
+                            commanderDamage: player.commanderDamage || []
                         }))
                     })
                 });
@@ -602,7 +854,9 @@
         const livePlayers = () => state.players.map(player => ({
             name: player.name,
             picture: player.username ? { name: player.name, avatarUrl: player.avatarUrl } : null,
-            life: player.life
+            life: player.life,
+            counters: player.counters,
+            commanderDamage: player.commanderDamage
         }));
 
         function render() {
@@ -820,16 +1074,19 @@
         }
 
         // A tap shows right away; the server confirms or corrects it.
-        function tap(index, delta) {
+        function tap({ player: index, kind, source, delta }) {
             const player = state.players[index];
 
             if (!canControl(index) || isOut(player) || isGameOver(state.players)) {
                 return;
             }
 
-            player.life += delta;
+            if (changeBy(state.players, index, kind, source, delta) === 0) {
+                return;
+            }
+
             render();
-            send({ type: 'change', player: index, delta });
+            send({ type: 'change', player: index, kind, source, delta });
         }
 
         function join() {

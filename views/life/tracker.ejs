@@ -29,7 +29,8 @@
         <section id="lifeSetup" class="life-setup mx-auto d-none">
             <h1 class="h3 mb-1">Life Tracker</h1>
             <p class="text-body-secondary mb-4">
-                Commander: everyone starts at 40 life. A player at 0 is out.
+                Commander: everyone starts at 40 life. A player is out at 0 life,
+                10 poison counters, or 21 damage from one commander.
             </p>
 
             <div id="lifeRejoin" class="alert alert-info d-flex align-items-center gap-2 d-none">
@@ -92,6 +93,14 @@
                 >
                     Share
                 </button>
+                <button
+                    type="button"
+                    class="btn btn-outline-light btn-sm"
+                    data-bs-toggle="modal"
+                    data-bs-target="#lifeDiceModal"
+                >
+                    Roll Dice
+                </button>
                 <button type="button" id="lifeUndo" class="btn btn-outline-light btn-sm" disabled>Undo</button>
                 <button type="button" id="lifeRematch" class="btn btn-outline-light btn-sm d-none">Rematch</button>
                 <button type="button" id="lifeEnd" class="btn btn-outline-danger btn-sm d-none">End Game</button>
@@ -112,6 +121,14 @@
                     </a>
                 <% } %>
 
+                <button
+                    type="button"
+                    class="btn btn-outline-light btn-sm"
+                    data-bs-toggle="modal"
+                    data-bs-target="#lifeDiceModal"
+                >
+                    Roll Dice
+                </button>
                 <button type="button" id="lifeUndo" class="btn btn-outline-light btn-sm" disabled>Undo</button>
                 <button type="button" id="lifeNewGame" class="btn btn-outline-secondary btn-sm">New Game</button>
             <% } %>
@@ -191,11 +208,16 @@
         </div>
     <% } %>
 
+    <%- include('diceModal') %>
+
     <!-- One player's panel, copied for each player. -->
     <template id="lifePlayerTemplate">
         <div class="life-player">
             <div class="life-name"></div>
             <div class="life-claim"></div>
+
+            <%# Poison, energy, experience, rad. %>
+            <div class="life-counters"></div>
 
             <div class="life-main">
                 <button type="button" class="life-tap" data-delta="-1">−</button>
@@ -213,7 +235,13 @@
                 <button type="button" class="life-step" data-delta="5">+5</button>
             </div>
 
-            <div class="life-out-label">Out</div>
+            <%# Commander damage taken from each opponent. %>
+            <div class="life-commander"></div>
+
+            <div class="life-out-label">
+                Out
+                <span class="life-out-reason"></span>
+            </div>
         </div>
     </template>
 </div>
@@ -222,3 +250,4 @@
     <script src="/socket.io/socket.io.js"></script>
 <% } %>
 <script src="/javascripts/lifeTracker.js"></script>
+<script src="/javascripts/dice.js"></script>

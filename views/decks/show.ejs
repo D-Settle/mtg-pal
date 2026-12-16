@@ -69,8 +69,14 @@
         </a>
     <% } %>
 
+    <%# Playtest: everyone; for the owner it sits with the deck actions. %>
+    <% if (!canEdit) { %>
+        <a href="/decks/<%= deck._id %>/play" class="btn btn-primary btn-sm ms-auto">Playtest</a>
+    <% } %>
+
     <% if (canEdit) { %>
     <div class="d-flex gap-2 ms-auto">
+        <a href="/decks/<%= deck._id %>/play" class="btn btn-primary btn-sm">Playtest</a>
         <button
             class="btn btn-outline-light btn-sm"
             type="button"

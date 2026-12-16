@@ -5,6 +5,7 @@
 const crypto = require('crypto');
 const mongoose = require('mongoose');
 const LiveGame = require('../models/liveGame');
+const { COUNTER_TYPES } = LiveGame;
 const User = require('../models/user');
 
 const STARTING_LIFE = 40;
@@ -12,6 +13,9 @@ const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 8;
 const LIFE_LIMIT = 9999;
 const MAX_STEP = 100;
+const POISON_LIMIT = 10;
+const COMMANDER_LIMIT = 21;
+const COUNTER_LIMIT = 999;
 
 // Quick taps on the same player by the same person count as one change.
 const GROUP_MS = 1500;
@@ -24,7 +28,14 @@ const CODE_PATTERN = new RegExp(`^[${CODE_LETTERS}]{${CODE_LENGTH}}$`);
 // A problem to show the player (not a server error).
 class GameError extends Error {}
 
-const isOut = player => player.life <= 0;
+const counterOf = (player, type) => player.counters?.[type] || 0;
+const damageFrom = (player, source) => player.commanderDamage?.[source] || 0;
+
+// Out at 0 life, 10 poison counters, or 21 damage from one commander.
+const isOut = player =>
+    player.life <= 0 ||
+    counterOf(player, 'poison') >= POISON_LIMIT ||
+    (player.commanderDamage || []).some(damage => damage >= COMMANDER_LIMIT);
 const isOver = game => game.players.filter(player => !isOut(player)).length <= 1;
 
 function newCode() {
@@ -44,8 +55,33 @@ function findGame(code) {
     return value ? LiveGame.findOne({ code: value }) : null;
 }
 
-// Shares a game from the tracker: players as { name, username, life }.
-// Usernames are checked; a seat with an unknown (or repeated) username is
+const isCount = value => Number.isInteger(value) && value >= 0 && value <= COUNTER_LIMIT;
+
+// A shared game's counters: { poison: 3, ... } and commander damage by seat.
+function readCounters(player, playerCount) {
+    const counters = {};
+
+    COUNTER_TYPES.forEach(type => {
+        const value = Number(player?.counters?.[type] ?? 0);
+
+        if (!isCount(value)) {
+            throw new GameError('Counters must be whole numbers.');
+        }
+
+        counters[type] = value;
+    });
+
+    const damage = player?.commanderDamage ?? [];
+
+    if (!Array.isArray(damage) || damage.length > playerCount || !damage.every(value => isCount(Number(value)))) {
+        throw new GameError('Commander damage must be whole numbers.');
+    }
+
+    return { counters, commanderDamage: damage.map(Number) };
+}
+
+// Shares a game from the tracker: players as { name, username, life,
+// counters, commanderDamage }. Usernames are checked; a seat with an unknown (or repeated) username is
 // kept as a plain name.
 async function createGame(host, submitted) {
     if (!Array.isArray(submitted) || submitted.length < MIN_PLAYERS || submitted.length > MAX_PLAYERS) {
@@ -68,6 +104,7 @@ async function createGame(host, submitted) {
             throw new GameError('Life totals must be whole numbers.');
         }
 
+        const extras = readCounters(player, submitted.length);
         const username = String(player?.username || '').toLowerCase();
         const user = users.find(found => found.username === username && !seated.has(username));
 
@@ -78,12 +115,13 @@ async function createGame(host, submitted) {
                 user: user._id,
                 username: user.username,
                 avatarUrl: user.avatarUrl,
-                life
+                life,
+                ...extras
             };
         }
 
         const name = String(player?.name || '').trim().slice(0, 30) || `Player ${index + 1}`;
-        return { name, life };
+        return { name, life, ...extras };
     });
 
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -135,7 +173,7 @@ function oneAtATime(code, task) {
 
 // Applies one action from a player and saves it. If someone else changed
 // the game at the same moment, it starts again from their version.
-// action: { type: 'change', player, delta } | { type: 'undo' } |
+// action: { type: 'change', player, delta, kind, source } | { type: 'undo' } |
 //         { type: 'rematch' } | { type: 'end' } |
 //         seats: { type: 'claim' | 'cancelClaim' | 'approveClaim' |
 //                  'declineClaim' | 'release', player }
@@ -180,14 +218,18 @@ function applyTo(game, user, action) {
     if (type === 'change') {
         const index = Number(action.player);
         const delta = Number(action.delta);
+        const kind = action.kind ?? 'life';
         const player = game.players[index];
+        const source = kind === 'commander' ? Number(action.source) : null;
 
-        if (!player || !Number.isInteger(delta) || delta === 0 || Math.abs(delta) > MAX_STEP) {
+        if (!player || !Number.isInteger(delta) || delta === 0 || Math.abs(delta) > MAX_STEP ||
+            !(kind === 'life' || kind === 'commander' || COUNTER_TYPES.includes(kind)) ||
+            (kind === 'commander' && (!Number.isInteger(source) || source === index || !game.players[source]))) {
             throw new GameError('That change was not understood.');
         }
 
         if (!controls(game, user, index)) {
-            throw new GameError(`Only ${player.name} or the host can change that life total.`);
+            throw new GameError(`Only ${player.name} or the host can change that.`);
         }
 
         if (isOver(game)) {
@@ -198,24 +240,27 @@ function applyTo(game, user, action) {
             throw new GameError(`${player.name} is out.`);
         }
 
-        if (Math.abs(player.life + delta) > LIFE_LIMIT) {
-            throw new GameError('That life total is too large.');
-        }
+        const applied = changeBy(game, index, kind, source, delta);
 
-        player.life += delta;
+        // Already at 0 (counters don't go below 0): nothing to save.
+        if (applied === 0) {
+            return;
+        }
 
         const now = new Date();
         const last = game.history[game.history.length - 1];
+        const same = last && last.player === index && (last.kind || 'life') === kind &&
+            (last.source ?? null) === source && last.by.equals(user._id) && now - last.at < GROUP_MS;
 
-        if (last && last.player === index && last.by.equals(user._id) && now - last.at < GROUP_MS) {
-            last.delta += delta;
+        if (same) {
+            last.delta += applied;
             last.at = now;
 
             if (last.delta === 0) {
                 game.history.pop();
             }
         } else {
-            game.history.push({ player: index, delta, by: user._id, at: now });
+            game.history.push({ player: index, kind, source, delta: applied, by: user._id, at: now });
         }
 
         return;
@@ -232,7 +277,7 @@ function applyTo(game, user, action) {
             throw new GameError('Only the host can undo someone else\'s change.');
         }
 
-        game.players[last.player].life -= last.delta;
+        changeBy(game, last.player, last.kind || 'life', last.source ?? null, -last.delta);
         game.history.pop();
         return;
     }
@@ -256,6 +301,8 @@ function applyTo(game, user, action) {
         if (type === 'rematch') {
             game.players.forEach(player => {
                 player.life = STARTING_LIFE;
+                player.counters = {};
+                player.commanderDamage = [];
             });
             game.history = [];
         } else {
@@ -266,6 +313,41 @@ function applyTo(game, user, action) {
     }
 
     throw new GameError('That action was not understood.');
+}
+
+// Changes a player's life, a counter, or commander damage taken from the
+// commander in seat source (which also takes away that much life).
+// Counters stop at 0. Returns how much it actually changed.
+function changeBy(game, index, kind, source, delta) {
+    const player = game.players[index];
+
+    if (kind === 'life') {
+        if (Math.abs(player.life + delta) > LIFE_LIMIT) {
+            throw new GameError('That life total is too large.');
+        }
+
+        player.life += delta;
+        return delta;
+    }
+
+    const before = kind === 'commander' ? damageFrom(player, source) : counterOf(player, kind);
+    const after = Math.min(Math.max(before + delta, 0), COUNTER_LIMIT);
+    const applied = after - before;
+
+    if (kind === 'commander') {
+        if (Math.abs(player.life - applied) > LIFE_LIMIT) {
+            throw new GameError('That life total is too large.');
+        }
+
+        const damage = game.players.map((_, seat) => damageFrom(player, seat));
+        damage[source] = after;
+        player.commanderDamage = damage;
+        player.life -= applied;
+    } else {
+        player.counters = { ...(player.counters?.toObject?.() ?? player.counters), [kind]: after };
+    }
+
+    return applied;
 }
 
 // CLAIMING SEATS
@@ -394,6 +476,8 @@ function publicState(game) {
             username: player.username,
             avatarUrl: player.avatarUrl,
             life: player.life,
+            counters: Object.fromEntries(COUNTER_TYPES.map(type => [type, counterOf(player, type)])),
+            commanderDamage: game.players.map((_, seat) => damageFrom(player, seat)),
             claim: player.claim
                 ? {
                     userId: String(player.claim.user),
